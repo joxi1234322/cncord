@@ -1,0 +1,16 @@
+{
+  "name": "cncord-license",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "keygen": "node scripts/gen-signing-key.mjs",
+    "secrets": "node scripts/set-secrets.mjs",
+    "newkeys": "node scripts/keys.mjs gen",
+    "admin": "node scripts/admin.mjs",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}

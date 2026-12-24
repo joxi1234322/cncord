@@ -1,0 +1,81 @@
+name: Cncord bundle
+
+# Builds the app's interface (bundle/), signs it with your private key and publishes it on the builds-next branch of
+# this repository. The iOS app downloads it from there each time it starts, and only accepts what your key signed.
+# Run it by hand (Actions > Cncord bundle > Run workflow), before the iOS workflow and again after any change in bundle/.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: cncord-bundle
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    name: Build, sign and publish
+    runs-on: ubuntu-latest
+    env:
+      ENDCORD_RELEASE_KEY: ${{ secrets.ENDCORD_RELEASE_KEY }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check the signing key
+        run: |
+          if [ -z "$ENDCORD_RELEASE_KEY" ]; then
+            echo "::error::The GitHub secret ENDCORD_RELEASE_KEY is missing (see CNCORD-README.md)"
+            exit 1
+          fi
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.4"
+      - name: Install dependencies
+        working-directory: bundle
+        run: bun install --frozen-lockfile
+      - name: Build
+        working-directory: bundle
+        run: bun run build --release-branch next --build-minify
+      - name: Precompile to Hermes bytecode
+        working-directory: bundle
+        run: node scripts/hermes.mjs
+      - name: Sign and publish to builds-next
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/out"
+          mkdir -p "$out" "$RUNNER_TEMP/signing"
+          cp bundle/dist/endcord.min.js bundle/dist/endcord.v*.hbc "$out/"
+          cp bundle/scripts/sign-release.mjs bundle/release-key.pub "$RUNNER_TEMP/signing/"
+          cat > "$out/data.json" <<JSON
+          {
+            "bundle": "endcord.min.js",
+            "bytecode": [$(cd "$out" && ls endcord.v*.hbc | sed 's/.*/"&"/' | paste -sd, -)],
+            "commit": "${{ github.sha }}",
+            "builtAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          }
+          JSON
+          cat "$out/data.json"
+
+          # A clean folder, so nothing from this checkout (node_modules, dist) can end up on the branch. The branch only
+          # keeps the latest build: every run replaces it with two commits, the build and then its signature, which
+          # names the first commit's addresses so a manifest and its files always come from the same build.
+          pub="$RUNNER_TEMP/pub"
+          mkdir "$pub"
+          cd "$pub"
+          git init -q -b builds-next
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          cp "$out"/* .
+          git add -A
+          git commit -q -m "Build ${{ github.sha }}"
+          ENDCORD_RELEASE_BASE_URL="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$(git rev-parse HEAD)/" \
+            ENDCORD_RELEASE_PUBLIC_KEY_FILE="$RUNNER_TEMP/signing/release-key.pub" \
+            node "$RUNNER_TEMP/signing/sign-release.mjs" .
+          git add -A
+          git commit -q -m "Sign build ${{ github.sha }}"
+          git push --force origin builds-next
+          ls -l

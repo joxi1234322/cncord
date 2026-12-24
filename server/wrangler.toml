@@ -1,0 +1,8 @@
+name = "cncord-license"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "cncord-license"
+database_id = "18b5f72b-0a63-4768-9a54-64151255bcfa"
