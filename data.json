@@ -1,0 +1,6 @@
+{
+  "bundle": "endcord.min.js",
+  "bytecode": ["endcord.v98.hbc","endcord.v99.hbc"],
+  "commit": "4228ccab84366359a54422a18aa5e7902067d838",
+  "builtAt": "2026-12-28T17:54:01Z"
+}
