@@ -1,0 +1,22 @@
+{
+    "format": 1,
+    "sequence": 1798480441,
+    "commit": "4228ccab84366359a54422a18aa5e7902067d838",
+    "files": {
+        "endcord.min.js": {
+            "size": 1951160,
+            "sha256": "0bfbf095eff1e827a25f2a47dc1817577bb7de9c39aa2dd4a46e9a49f634c5bf",
+            "url": "https://raw.githubusercontent.com/joxi1234322/cncord/554bddf4b683008a7b0bd3c2381e0b03c7c9a0df/endcord.min.js"
+        },
+        "endcord.v98.hbc": {
+            "size": 3912966,
+            "sha256": "a51889415662ef57c76ebe8eb3563c7ac38632a7eb731b87327e67975afc7034",
+            "url": "https://raw.githubusercontent.com/joxi1234322/cncord/554bddf4b683008a7b0bd3c2381e0b03c7c9a0df/endcord.v98.hbc"
+        },
+        "endcord.v99.hbc": {
+            "size": 3879932,
+            "sha256": "eb3ecaebaa6757dcff123632003933eb6ab0fc43b119294b262d0dbafb846597",
+            "url": "https://raw.githubusercontent.com/joxi1234322/cncord/554bddf4b683008a7b0bd3c2381e0b03c7c9a0df/endcord.v99.hbc"
+        }
+    }
+}
