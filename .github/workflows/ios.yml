@@ -33,7 +33,7 @@ permissions:
 jobs:
   tweak:
     name: Tweak
-    runs-on: macos-15-intel
+        runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.build.outputs.version }}
     steps:
@@ -55,8 +55,6 @@ jobs:
         shell: bash
         run: |
           mkdir -p out
-          # Theos needs GNU make 4; macOS has 3.81
-          export PATH="$(brew --prefix make)/libexec/gnubin:$PATH"
           # Strict once releases are signed: until the key is there, a strict tweak would refuse every bundle
           make package ENDCORD_REQUIRE_SIGNED=${{ secrets.ENDCORD_RELEASE_KEY != '' && '1' || '' }} \
             ENDCORD_BUNDLE_URL="https://raw.githubusercontent.com/${{ github.repository }}/builds-next/endcord.min.js" \
