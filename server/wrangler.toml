@@ -5,4 +5,7 @@ compatibility_date = "2025-06-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "cncord-license"
-database_id = "18b5f72b-0a63-4768-9a54-64151255bcfa"
+database_id = "16073395-74b8-4f92-848c-716c1faaef77"
+[vars]
+REFERRAL_ENABLED = "1"
+REFERRAL_SHARE_URL = "https://cncord.netlify.app/"
