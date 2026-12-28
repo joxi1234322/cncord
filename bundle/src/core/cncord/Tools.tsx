@@ -6,6 +6,9 @@
  */
 
 import { t } from "@core/i18n";
+import { turnOnAfterBanRisk } from "@core/ui/settings/pages/Plugins/confirmBanRisk";
+import { disablePlugin, enablePlugin, isPluginEnabled, pluginSettings } from "@lib/addons/plugins";
+import { useObservable } from "@lib/api/storage";
 import { useProxy } from "@core/vendetta/storage";
 import { findAssetId } from "@lib/api/assets";
 import { Stack, TableRow, TableRowGroup, TableSwitchRow, Text } from "@metro/common/components";
@@ -41,7 +44,7 @@ function SigningRows() {
             subLabel={t("{days} days", { days: report.daysLeft })}
             icon={icon("ClockIcon")}
         />}
-        {report.team && <TableRow label={t("Team")} subLabel={report.team} icon={icon("UserIcon")} />}
+        <TableRow label={t("Owners")} subLabel="Noir · Cfno" icon={icon("UserIcon")} />
         <TableRow
             label={t("Streaming")}
             subLabel={outlook === false
@@ -49,6 +52,44 @@ function SigningRows() {
                 : t("Not proven by signing alone — only a real stream test on this phone proves it.")}
             icon={icon("VideoIcon")}
         />
+    </TableRowGroup>;
+}
+
+
+/** Picked extras, each a real built-in plugin with its own icon — one clear place to flip them. */
+const EXTRAS: readonly { id: string; label: string; about: string; icon: string; }[] = [
+    { id: "endcord.focus-mode", label: "Focus mode", about: "Do Not Disturb for a while, then back to your old status.", icon: "BellZIcon" },
+    { id: "endcord.privacy-curtain", label: "Emergency privacy", about: "Hides chats from recent apps, screenshots and recordings.", icon: "EyeSlashIcon" },
+    { id: "endcord.translate", label: "Translate", about: "Translate messages from the message menu or /translate.", icon: "LanguageIcon" },
+    { id: "endcord.suspicious-links", label: "Malicious-link warning", about: "Warns when a link only pretends to be Discord or Steam.", icon: "ShieldIcon" },
+    { id: "endcord.secret-guard", label: "Account guard", about: "Stops messages that look like a token, key or password.", icon: "ShieldIcon" },
+    { id: "endcord.scheduled-messages", label: "Scheduled messages", about: "Send a message at a set time or after a delay.", icon: "ClockIcon" },
+    { id: "endcord.ghosted", label: "Ghost list", about: "DMs you haven't answered yet, with a ghost for each.", icon: "ChatIcon" },
+    { id: "endcord.wellbeing", label: "Sleep & wellbeing", about: "Screen time, messages and break reminders, on-device only.", icon: "HeartIcon" },
+    { id: "endcord.cncord-life-guards", label: "Sleep, travel, battery, accessibility", about: "Quiet-hours dimming, travel data-saver, battery guard, text size and reduced motion.", icon: "BellZIcon" },
+    { id: "endcord.silent-typing", label: "Silent typing", about: "Hide that you are typing.", icon: "KeyboardIcon" },
+    { id: "endcord.character-counter", label: "Character counter", about: "Counts characters in the chat box.", icon: "TextIcon" },
+    { id: "endcord.preview-message", label: "Message preview", about: "Preview a message before sending it.", icon: "EyeIcon" },
+    { id: "endcord.cncord-storage", label: "Storage", about: "See and clear what Cncord keeps on your phone.", icon: "FileIcon" },
+    { id: "endcord.no-track", label: "No tracking", about: "Stops Discord analytics and crash reports about you.", icon: "AnalyticsIcon" },
+    { id: "endcord.quick-theme-switcher", label: "Quick theme switch", about: "Switch themes with /theme or a button by the chat box.", icon: "PaintPaletteIcon" },
+    { id: "endcord.message-reminders", label: "Reminders", about: "Get reminded about a message later.", icon: "ClockIcon" },
+];
+
+function ExtrasRows() {
+    useObservable([pluginSettings]);
+    return <TableRowGroup title={t("Extras — tap to turn on")}>
+        {EXTRAS.map(extra => <TableSwitchRow
+            key={extra.id}
+            label={t(extra.label)}
+            subLabel={t(extra.about)}
+            icon={icon(extra.icon)}
+            value={isPluginEnabled(extra.id)}
+            onValueChange={(v: boolean) => {
+                if (!v) { disablePlugin(extra.id); return; }
+                turnOnAfterBanRisk(t(extra.label), () => void enablePlugin(extra.id, true).catch(() => {}), extra.id, true);
+            }}
+        />)}
     </TableRowGroup>;
 }
 
@@ -61,6 +102,7 @@ export default function CncordTools() {
     return <ScrollView contentContainerStyle={{ padding: 12 }}>
         <Stack spacing={16}>
             <SigningRows />
+            <ExtrasRows />
             <TableRowGroup title={t("Privacy")}>
                 <TableRow
                     label={t("Tracker wall")}

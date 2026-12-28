@@ -36,6 +36,9 @@ NSDictionary *CNOnboardingPrefs(void);
  *  done also runs when the video is skipped, missing, or Reduce Motion is on. */
 void CNLoginVideoShow(void (^done)(void));
 
+/** Start Video settings sheet: pick own MP4/sound, mute toggle, reset, preview. */
+void CNStartVideoSettingsShow(void);
+
 #ifdef __cplusplus
 }
 #endif

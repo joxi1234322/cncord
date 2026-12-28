@@ -29,8 +29,8 @@
 // code cannot switch versions, enable plugins or set the bundle language — those reload JS — so
 // the screens say "applies on restart" where that is the truth instead of pretending.
 //
-// Login video: <app bundle>/cncord-login.mp4, muted (the asset has no audio track anyway, and a
-// launch sound nobody asked for is a surprise), tap to skip, ends on its own, hard cap 7.5s,
+// Login/start video: user file in Documents if picked, else <app bundle>/cncord-login.mp4,
+// sound ON unless muted in Start Video settings, tap to skip, hard cap 15s,
 // Reduce Motion skips it, a missing or broken file falls back to a 0.6s black + icon splash.
 // The file only reaches the bundle if the IPA workflow copies ios/Resources/cncord-login.mp4 in;
 // see Onboarding.h.
@@ -63,6 +63,9 @@ static NSString *const kFontSizeKey = @"cncord.onboarding.fontSize";
 static NSString *const kImportPendingKey = @"cncord.onboarding.import.pending";
 static NSString *const kImportPathKey = @"cncord.onboarding.import.path";
 static NSString *const kLoginVideoKey = @"cncord.loginVideo.enabled";
+static NSString *const kEpochKey = @"cncord.onboarding.epoch";
+static NSString *const kStartMutedKey = @"cncord.startVideo.muted";
+static const NSInteger kOnboardingEpoch = 2; // bump: show setup once again on this build
 
 static NSUserDefaults *prefs(void) { return NSUserDefaults.standardUserDefaults; }
 
@@ -82,6 +85,7 @@ static NSString *suggestedPerformance(void)
     return @"wow";
 }
 
+NSString *CNStartVideoCustomPath(void);
 NSDictionary *CNOnboardingPrefs(void)
 {
     return @{
@@ -103,7 +107,9 @@ NSDictionary *CNOnboardingPrefs(void)
             @"pending" : @([prefs() boolForKey:kImportPendingKey]),
             @"path" : prefString(kImportPathKey, @""),
         },
-        @"loginVideo" : @{ @"enabled" : @(![prefs() objectForKey:kLoginVideoKey] || [prefs() boolForKey:kLoginVideoKey]) },
+        @"loginVideo" : @{ @"enabled" : @(![prefs() objectForKey:kLoginVideoKey] || [prefs() boolForKey:kLoginVideoKey]),
+                          @"muted" : @([prefs() boolForKey:kStartMutedKey]),
+                          @"custom" : @(CNStartVideoCustomPath() != nil) },
         @"updatedAt" : @((long long)[NSDate date].timeIntervalSince1970),
     };
 }
@@ -402,7 +408,8 @@ void CNLoginVideoShow(void (^done)(void))
         gVideoWindow.hidden = NO;
         // Deliberately not makeKeyAndVisible: Discord keeps the keyboard and first responder
 
-        NSString *path = [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"cncord-login.mp4"];
+        NSString *path = CNStartVideoCustomPath()
+            ?: [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"cncord-login.mp4"];
         BOOL haveVideo = [[NSFileManager defaultManager] fileExistsAtPath:path];
         if (!haveVideo || UIAccessibilityIsReduceMotionEnabled()) {
             // Static splash only, and only briefly: it must never feel like a loading screen
@@ -413,7 +420,7 @@ void CNLoginVideoShow(void (^done)(void))
 
         AVPlayerItem *item = [AVPlayerItem playerItemWithURL:[NSURL fileURLWithPath:path]];
         gVideoPlayer = [AVPlayer playerWithPlayerItem:item];
-        gVideoPlayer.muted = YES; // silent by decision: no surprise sound on launch
+        gVideoPlayer.muted = [prefs() boolForKey:kStartMutedKey]; gVideoPlayer.volume = 1.0;
         gVideoPlayer.actionAtItemEnd = AVPlayerActionAtItemEndPause;
 
         AVPlayerLayer *layer = [AVPlayerLayer playerLayerWithPlayer:gVideoPlayer];
@@ -443,7 +450,7 @@ void CNLoginVideoShow(void (^done)(void))
                                                           finishLoginVideo();
                                                       }];
         // Hard cap whatever the file claims to be
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(7.5 * NSEC_PER_SEC)),
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(15 * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{ finishLoginVideo(); });
         [gVideoPlayer play];
     });
@@ -1124,6 +1131,7 @@ static UIWindow *gOnboardingWindow;
     }
     setPref(@YES, kUserCompletedKey);
     setPref(@YES, kCompletedKey);
+    setPref(@(kOnboardingEpoch), kEpochKey);
     setPref(@0, kPageKey);
     UIWindow *window = gOnboardingWindow;
     gOnboardingWindow = nil;
@@ -1195,6 +1203,84 @@ void CNOnboardingShow(BOOL restart)
     });
 }
 
+
+#pragma mark - Start Video settings (user's own MP4 / sound)
+
+static NSString *cnStartVideoFile(void)
+{
+    return [getDocumentsDirectory().path stringByAppendingPathComponent:@"cncord-start-media"];
+}
+NSString *CNStartVideoCustomPath(void)
+{
+    NSString *path = cnStartVideoFile();
+    return [[NSFileManager defaultManager] fileExistsAtPath:path] ? path : nil;
+}
+
+@interface CNStartVideoPicker : NSObject <UIDocumentPickerDelegate>
+@end
+@implementation CNStartVideoPicker
+- (void)documentPicker:(UIDocumentPickerViewController *)picker didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls
+{
+    NSURL *url = urls.firstObject;
+    if (!url) return;
+    BOOL scoped = [url startAccessingSecurityScopedResource];
+    NSData *data = [NSData dataWithContentsOfURL:url];
+    if (scoped) [url stopAccessingSecurityScopedResource];
+    // 50 MB cap: a start clip must never bloat the app or slow launch
+    if (!data.length || data.length > 50 * 1024 * 1024) return;
+    [data writeToFile:cnStartVideoFile() atomically:YES];
+    setPref(@YES, kLoginVideoKey);
+    mirrorPrefsToFile();
+}
+@end
+static CNStartVideoPicker *gStartPicker;
+
+void CNStartVideoSettingsShow(void)
+{
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIViewController *top = topViewController();
+        if (!top) return;
+        BOOL muted = [prefs() boolForKey:kStartMutedKey];
+        BOOL custom = CNStartVideoCustomPath() != nil;
+        UIAlertController *sheet = [UIAlertController
+            alertControllerWithTitle:@"Start Video"
+                             message:custom ? @"Your own file plays when Cncord starts. Tap it to skip."
+                                            : @"The Cncord video plays when the app starts. Pick your own MP4 or sound file to replace it."
+                      preferredStyle:UIAlertControllerStyleActionSheet];
+        [sheet addAction:[UIAlertAction actionWithTitle:@"Choose my MP4 / sound…"
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction *a) {
+            gStartPicker = [CNStartVideoPicker new];
+            NSArray<UTType *> *types = @[ UTTypeMovie, UTTypeAudio, UTTypeMPEG4Movie, UTTypeMP3 ];
+            UIDocumentPickerViewController *picker =
+                [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:types asCopy:YES];
+            picker.delegate = gStartPicker;
+            picker.allowsMultipleSelection = NO;
+            [top presentViewController:picker animated:YES completion:nil];
+        }]];
+        [sheet addAction:[UIAlertAction actionWithTitle:muted ? @"Sound: OFF — turn on" : @"Sound: ON — mute"
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction *a) {
+            setPref(@(!muted), kStartMutedKey);
+        }]];
+        if (custom) {
+            [sheet addAction:[UIAlertAction actionWithTitle:@"Reset to Cncord video"
+                                                      style:UIAlertActionStyleDestructive
+                                                    handler:^(UIAlertAction *a) {
+                [[NSFileManager defaultManager] removeItemAtPath:cnStartVideoFile() error:nil];
+                mirrorPrefsToFile();
+            }]];
+        }
+        [sheet addAction:[UIAlertAction actionWithTitle:@"Preview now"
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction *a) { CNLoginVideoShow(nil); }]];
+        [sheet addAction:[UIAlertAction actionWithTitle:@"Done" style:UIAlertActionStyleCancel handler:nil]];
+        sheet.popoverPresentationController.sourceView = top.view;
+        sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(top.view.bounds), CGRectGetMidY(top.view.bounds), 1, 1);
+        [top presentViewController:sheet animated:YES completion:nil];
+    });
+}
+
 #pragma mark - First run
 
 /** An install that already switched versions is not a first run: mark setup done quietly and let
@@ -1219,8 +1305,9 @@ __attribute__((constructor)) static void cncordOnboardingInit(void)
         // Identity first, then setup. Both sit under the subscription and Face ID windows, so a
         // locked or unlicensed install still meets those first.
         CNLoginVideoShow(^{
-            if (CNOnboardingCompleted()) return;
-            if (existingInstall()) {
+            BOOL epochCurrent = [prefs() integerForKey:kEpochKey] >= kOnboardingEpoch;
+            if (epochCurrent && CNOnboardingCompleted()) return;
+            if (epochCurrent && existingInstall()) {
                 // Completed quietly, with default choices nobody picked: userCompleted
                 // stays NO, so the bundle never applies those defaults over their setup
                 setPref(@YES, kCompletedKey);

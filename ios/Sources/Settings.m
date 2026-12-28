@@ -40,7 +40,7 @@
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return 11;
+    return 12;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView
@@ -69,7 +69,8 @@
             @"destructive" : @NO
         },
         @{@"title" : @"Diagnostics", @"icon" : @"stethoscope", @"destructive" : @NO},
-        @{@"title" : @"Setup / Onboarding", @"icon" : @"sparkles", @"destructive" : @NO}
+        @{@"title" : @"Setup / Onboarding", @"icon" : @"sparkles", @"destructive" : @NO},
+        @{@"title" : @"Start Video", @"icon" : @"play.rectangle.fill", @"destructive" : @NO}
     ];
 
     NSDictionary *option = options[indexPath.row];
@@ -139,10 +140,13 @@
         case 10:
             CNOnboardingShow(YES);
             break;
+        case 11:
+            CNStartVideoSettingsShow();
+            break;
         }
     };
 
-    if (indexPath.row != 2 && indexPath.row != 7 && indexPath.row != 8 && indexPath.row != 9 && indexPath.row != 10) {
+    if (indexPath.row != 2 && indexPath.row != 7 && indexPath.row != 8 && indexPath.row != 9 && indexPath.row != 10 && indexPath.row != 11) {
         NSString *actionText;
         switch (indexPath.row) {
         case 1:

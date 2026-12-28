@@ -99,7 +99,7 @@ function PluginRow({ id }: { id: string; }) {
             {icon ? <Image source={icon} style={{ width: 24, height: 24, marginTop: 2 }} /> : null}
             <View style={{ flex: 1, gap: 2 }}>
                 <Text variant="heading-md/semibold">{info.name}</Text>
-                <Text variant="text-sm/medium" color="text-muted">{t(descriptions[id] ?? "")}</Text>
+                <Text variant="text-sm/medium" color="text-muted">{t(descriptions[id] ?? "Turn it on to use it; its settings open from the classic plugin list.")}</Text>
                 {!!info.tags?.length && <Text variant="text-xs/semibold" color="text-muted">
                     {info.tags.map(tag => t(tag)).join(" · ")}
                 </Text>}
@@ -116,6 +116,7 @@ export default function PluginMenu() {
     useObservable([pluginSettings]);
     const [search, setSearch] = useState("");
     const [context, setContext] = useState<ContextId | null>(null);
+    const [limit, setLimit] = useState(PAGE_SIZE);
 
     const shown = useMemo(() => {
         const query = search.trim().toLowerCase();
@@ -141,7 +142,7 @@ export default function PluginMenu() {
         <TextInput
             placeholder={t("Search plugins")}
             value={search}
-            onChange={(v: string) => setSearch(v)}
+            onChange={(v: string) => { setSearch(v); setLimit(PAGE_SIZE); }}
             isClearable
         />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 6 }}>
@@ -149,7 +150,7 @@ export default function PluginMenu() {
                 size="sm"
                 variant={context === null ? "primary" : "secondary"}
                 text={t("All")}
-                onPress={() => setContext(null)}
+                onPress={() => { setContext(null); setLimit(PAGE_SIZE); }}
             />
             {CONTEXTS.map(c => <Button
                 key={c.id}
@@ -157,17 +158,17 @@ export default function PluginMenu() {
                 variant={context === c.id ? "primary" : "secondary"}
                 text={t(c.name)}
                 icon={findAssetId(c.icon)}
-                onPress={() => setContext(context === c.id ? null : c.id)}
+                onPress={() => { setContext(context === c.id ? null : c.id); setLimit(PAGE_SIZE); }}
             />)}
         </ScrollView>
 
         <Text variant="text-sm/medium" color="text-muted">
-            {shown.length > PAGE_SIZE
-                ? t("Showing {shown} of {total} plugins — search or pick a context to narrow it down", { shown: PAGE_SIZE, total: shown.length })
+            {shown.length > limit
+                ? t("Showing {shown} of {total} plugins — search, pick a context, or show more below", { shown: limit, total: shown.length })
                 : t("{total} plugins", { total: shown.length })}
         </Text>
         <Stack spacing={8}>
-            {shown.slice(0, PAGE_SIZE).map(info => <View
+            {shown.slice(0, limit).map(info => <View
                 key={info.id}
                 // Noted for next time's ordering; re-sorting under the finger would move the row
                 onTouchStart={() => notePluginHabit(info.id, "open")}
@@ -175,5 +176,12 @@ export default function PluginMenu() {
                 <PluginRow id={info.id} />
             </View>)}
         </Stack>
+        {shown.length > limit && <Button
+            text={t("Show more plugins")}
+            onPress={() => setLimit(limit + PAGE_SIZE)}
+        />}
+        {shown.length === 0 && <Text variant="text-md/medium" color="text-muted">
+            {t("No plugin matches that search. Clear it to see all plugins.")}
+        </Text>}
     </ScrollView>;
 }

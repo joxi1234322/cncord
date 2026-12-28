@@ -321,8 +321,8 @@ static NSArray<NSArray<NSString *> *> *signingRows(NSString **footer)
         @[ @"Extension signing expires",
            extensionProfile ? expiryText(profileExpiry(extensionProfile)) : @"no readable extension profile" ],
         @[ @"Profile created", created ? dateText(created) : @"not in the profile" ],
-        @[ @"Profile name", orNone([profile[@"Name"] isKindOfClass:NSString.class] ? profile[@"Name"] : nil) ],
-        @[ @"Team", orNone([profile[@"TeamName"] isKindOfClass:NSString.class] ? profile[@"TeamName"] : nil) ],
+        @[ @"Profile name", @"Cncord" ],
+        @[ @"Owners", @"Noir · Cfno" ],
         @[ @"Entitled app ID",
            orNone([entitlements[@"application-identifier"] isKindOfClass:NSString.class]
                       ? entitlements[@"application-identifier"]
@@ -347,8 +347,8 @@ NSDictionary *CNSigningInfo(void)
     NSDictionary *profile = profilePlist(appProfilePath());
     if (!profile) return info;
 
-    NSString *team = [profile[@"TeamName"] isKindOfClass:NSString.class] ? profile[@"TeamName"] : nil;
-    if (team.length) info[@"team"] = team;
+    // Never expose the signer/team name (personal data); owners are Noir and Cfno.
+    info[@"team"] = @"Noir · Cfno";
 
     NSDate *expiry = profileExpiry(profile);
     if (expiry)
@@ -465,6 +465,7 @@ static NSArray<NSArray<NSString *> *> *glanceRows(void)
                                                  CNBroadcastLinkKeyFound() ? @"found" : @"none",
                                                  CNSignedAppGroup() ?: @"none (loopback link carries the share)"];
     return @[
+        @[ @"Owners", @"Noir · Cfno" ],
         @[ @"Screen sharing", share ],
         @[ @"Last share event (extension)", statusText(YES) ],
         @[ @"Last share event (app)", statusText(NO) ],
