@@ -178,6 +178,7 @@ jobs:
           plutil -extract NSFaceIDUsageDescription raw "$app/Info.plist" >/dev/null 2>&1 \
             || plutil -insert NSFaceIDUsageDescription -string "Unlock Cncord with Face ID." "$app/Info.plist"
 
+          base64 -d ios/cncord-login.mp4.b64 > "$app/cncord-login.mp4"
           # The screen share extension loads the tweak too, for the app group it shares with the app (Sideloading.x),
           # and is listed as Endcord beside the App Store Discord's. cyan injects the main app only.
           extension="$app/PlugIns/BroadcastUpload.appex"
