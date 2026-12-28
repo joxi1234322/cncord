@@ -7,6 +7,7 @@
 #import <stdlib.h>
 
 #import "BundleRelease.h"
+#import "Diagnostics.h"
 #import "LoaderConfig.h"
 #import "Extras.h"
 #import "LicenseGate.h"
@@ -393,6 +394,15 @@ static NSDictionary<NSString *, BridgeHandler> *bridgeHandlers(void)
             @"cncord.license.renew": ^id(NSArray *args) {
                 CNLicenseShowRenew();
                 return @YES;
+            },
+            // Cncord: how this copy was signed, and the battery, for the tools/guards
+            // (bundle/src/core/cncord/runtime.ts). Fields the device won't settle are
+            // left out of the answer rather than guessed.
+            @"cncord.signing.info": ^id(NSArray *args) {
+                return CNSigningInfo();
+            },
+            @"cncord.battery.info": ^id(NSArray *args) {
+                return CNBatteryInfo();
             },
             @"endcord.smoothType.configure": ^id(NSArray *args) {
                 configureSmoothCaret(args);

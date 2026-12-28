@@ -28,6 +28,18 @@ export default function initSettings() {
                 render: () => import("@core/ui/settings/pages/Plugins")
             },
             {
+                key: "CNCORD_PLUGIN_MENU",
+                title: () => t("Plugin menu"),
+                icon: findAssetId("SparklesIcon"),
+                render: () => import("@core/cncord/PluginMenu")
+            },
+            {
+                key: "CNCORD_TOOLS",
+                title: () => t("Cncord tools"),
+                icon: findAssetId("ShieldIcon"),
+                render: () => import("@core/cncord/Tools")
+            },
+            {
                 key: "BUNNY_THEMES",
                 title: () => Strings.THEMES,
                 icon: findAssetId("PaintPaletteIcon"),

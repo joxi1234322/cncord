@@ -4,7 +4,17 @@
 // POST /v1/check        {sub, device, vendor, signExp?}  refresh the signed token of an active subscription
 // POST /v1/profile      {sub, device, vendor, discordId, username, globalName?}  who the subscriber is (shown to the owners)
 // POST /v1/owner/users  {sub, device, vendor}  the subscribers with their days left, for subscriptions made with an owner key
+// POST /v1/referral/*   invite friends, 3 distinct activations = +5 days once (flag REFERRAL_ENABLED, see REFERRAL.md)
 // /admin/*              Bearer ADMIN_TOKEN, used by scripts/admin.mjs
+
+import {
+  referralEnabled,
+  attributeReferral,
+  referralCode,
+  referralProgress,
+  referralClaim,
+  referralRedeem,
+} from "./referral.js";
 //
 // A token is  base64url(payload JSON) + "." + base64url(DER ECDSA P-256 signature over the payload bytes).
 // Payload: {v:1, sub, dev, exp, iat}. exp = subscription end, iat = when the server issued it (the app's offline grace
@@ -103,12 +113,13 @@ async function makeToken(env, subId, device, exp, iat) {
   return `${b64u(data)}.${b64u(rawToDer(raw))}`;
 }
 
-async function okResponse(env, subId, device, exp, now) {
+async function okResponse(env, subId, device, exp, now, extra = {}) {
   return json({
     ok: true,
     token: await makeToken(env, subId, device, exp, now),
     exp,
     days_left: Math.max(0, Math.ceil((exp - now) / SECONDS_PER_DAY)),
+    ...extra,
   });
 }
 
@@ -264,7 +275,27 @@ async function activate(request, env) {
          VALUES (?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?)`,
       ).bind(subId, device, vendor, exp, now, now, now, signExp, key.owner ? 1 : 0).run();
     }
-    return okResponse(env, subId, device, exp, now);
+    // Referral attribution (flag-gated, best-effort): only a brand-new subscription on a
+    // device that never had one counts as an invited friend. Renewals, rebinds and bad
+    // codes never fail or delay the paid activation itself.
+    let referral;
+    if (!existing && referralEnabled(env) && typeof body.referralCode === "string" && body.referralCode.length <= 40) {
+      try {
+        const result = await attributeReferral(env, {
+          code: body.referralCode,
+          refereeSub: { id: subId, owner: key.owner ? 1 : 0 },
+          device,
+          vendor,
+          source: "activate",
+          now,
+        });
+        referral = { attributed: result.attributed };
+      } catch (error) {
+        console.error("referral attribution failed", error && error.stack ? error.stack : String(error));
+        referral = { attributed: false };
+      }
+    }
+    return okResponse(env, subId, device, exp, now, referral ? { referral } : {});
   }
 
   // A key that was used already: the same buyer on the same or a new device, or somebody else holding a copy.
@@ -437,6 +468,14 @@ export default {
       if (url.pathname === "/v1/check") return await check(request, env);
       if (url.pathname === "/v1/profile") return await profile(request, env);
       if (url.pathname === "/v1/owner/users") return await ownerUsers(request, env);
+      if (url.pathname.startsWith("/v1/referral/")) {
+        if (!referralEnabled(env)) return fail("not_found", "Not found.", {}, 404);
+        if (url.pathname === "/v1/referral/code") return await referralCode(request, env);
+        if (url.pathname === "/v1/referral/progress") return await referralProgress(request, env);
+        if (url.pathname === "/v1/referral/claim") return await referralClaim(request, env);
+        if (url.pathname === "/v1/referral/redeem") return await referralRedeem(request, env);
+        return fail("not_found", "Not found.", {}, 404);
+      }
       return fail("not_found", "Not found.", {}, 404);
     } catch (error) {
       console.error(error && error.stack ? error.stack : String(error));

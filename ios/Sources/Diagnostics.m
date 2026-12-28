@@ -337,6 +337,83 @@ static NSArray<NSArray<NSString *> *> *signingRows(NSString **footer)
     ];
 }
 
+#pragma mark - Signing and battery, for the bundle
+
+NSDictionary *CNSigningInfo(void)
+{
+    NSMutableDictionary *info = [NSMutableDictionary dictionary];
+    info[@"appGroup"] = @(CNSignedAppGroup() != nil);
+
+    NSDictionary *profile = profilePlist(appProfilePath());
+    if (!profile) return info;
+
+    NSString *team = [profile[@"TeamName"] isKindOfClass:NSString.class] ? profile[@"TeamName"] : nil;
+    if (team.length) info[@"team"] = team;
+
+    NSDate *expiry = profileExpiry(profile);
+    if (expiry)
+    {
+        long days = (long)ceil([expiry timeIntervalSinceNow] / 86400.0);
+        info[@"daysLeft"] = @(MAX(days, 0L));
+    }
+
+    // The tier, only where the profile settles it. Enterprise profiles provision every
+    // device; development and ad hoc profiles list theirs. Between free and paid, the
+    // profile's own lifetime is the tell: a free personal team gets 7 days, a paid
+    // developer account a year. Anything else (a store profile, a signer that rewrote
+    // the dates) stays unknown rather than guessed.
+    NSDictionary *entitlements = [profile[@"Entitlements"] isKindOfClass:NSDictionary.class]
+        ? profile[@"Entitlements"]
+        : @{};
+    NSDate *created = [profile[@"CreationDate"] isKindOfClass:NSDate.class] ? profile[@"CreationDate"] : nil;
+    if ([profile[@"ProvisionsAllDevices"] boolValue])
+    {
+        info[@"tier"] = @"enterprise";
+    }
+    else if ([profile[@"ProvisionedDevices"] isKindOfClass:NSArray.class] && created && expiry)
+    {
+        NSTimeInterval lifetime = [expiry timeIntervalSinceDate:created];
+        info[@"tier"] = lifetime <= 10 * 86400 ? @"free" : @"paid";
+    }
+    else if ([entitlements[@"get-task-allow"] boolValue] && created && expiry)
+    {
+        NSTimeInterval lifetime = [expiry timeIntervalSinceDate:created];
+        info[@"tier"] = lifetime <= 10 * 86400 ? @"free" : @"paid";
+    }
+    return info;
+}
+
+NSDictionary *CNBatteryInfo(void)
+{
+    // UIDevice is main-thread state; the loader bridge calls handlers off it
+    if (!NSThread.isMainThread)
+    {
+        __block NSDictionary *info;
+        dispatch_sync(dispatch_get_main_queue(), ^{ info = CNBatteryInfo(); });
+        return info;
+    }
+    UIDevice *device = UIDevice.currentDevice;
+    // Left on once asked: the first read right after enabling can still report no level,
+    // and the guard that asks polls. The system tracks the battery either way.
+    device.batteryMonitoringEnabled = YES;
+    NSMutableDictionary *info = [NSMutableDictionary dictionary];
+    float level = device.batteryLevel;
+    if (level >= 0) info[@"level"] = @(level);
+    switch (device.batteryState)
+    {
+        case UIDeviceBatteryStateCharging:
+        case UIDeviceBatteryStateFull:
+            info[@"charging"] = @YES;
+            break;
+        case UIDeviceBatteryStateUnplugged:
+            info[@"charging"] = @NO;
+            break;
+        case UIDeviceBatteryStateUnknown:
+            break;
+    }
+    return info;
+}
+
 static NSArray<NSArray<NSString *> *> *broadcastRows(NSString **footer)
 {
     NSString *appex = [NSBundle.mainBundle.builtInPlugInsPath stringByAppendingPathComponent:@"BroadcastUpload.appex"];

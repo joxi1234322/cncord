@@ -32,6 +32,13 @@ interface Preset {
     light?: string;
     /** Exact colors for some of the gray steps, over the ones worked out from the background */
     grays?: Array<[number, string]>;
+    /**
+     * Exact semantic colors over the ones the gray scale gives, as [dark, light]. This is the only
+     * lever a spec 2 theme has beyond the raw scales: there is no token for blur, motion, corner
+     * radius or message bubbles, so a theme can flatten surfaces and borders but cannot animate,
+     * frost (semantic colors are opaque hex) or reshape anything.
+     */
+    semantic?: Record<string, [string, string]>;
     wallpaper?: boolean;
 }
 
@@ -61,6 +68,83 @@ const PRESETS: Preset[] = [
     { key: "sunset", name: "Sunset", description: tx("Dark plum with warm orange."), accent: "#ff8a5c", background: "#1f1418" },
     { key: "neon", name: "Neon", description: tx("Dark violet with hot pink."), accent: "#ff3d9a", background: "#140b1f" },
     { key: "mono", name: "Mono", description: tx("Black and white, without color."), accent: "#d8d8d8", background: "#121212" },
+    {
+        // VAULT (Cncord V2's look): true-black AMOLED. The chat (86), everything under it (92, 100)
+        // and the card surfaces are #000000, so those pixels are off; depth is tonal only, in small
+        // steps up to the floating bars (73, the You Bar) at #101010. No wallpaper and no blur over
+        // the chat, which is where the battery saving is. Cards take the chat's own black and are
+        // separated by the border color alone. Motion is not a theme token (see Preset.semantic),
+        // so near-zero motion still needs a plugin or native change; this theme adds none of its own.
+        // The mid grays are exact because the worked-out ones from a black background leave channel
+        // icons (35) under a 3:1 contrast ratio on the chat.
+        key: "vault",
+        name: "VAULT",
+        description: tx("True-black AMOLED: pure black chat, silver accent, tonal depth only. Easiest on the battery."),
+        accent: "#c9d1d9",
+        light: "#e6edf3",
+        background: "#000000",
+        grays: [
+            [23, "#a3a3a3"], [29, "#8f8f8f"], [35, "#707070"], [43, "#525252"], [55, "#262626"], [64, "#1a1a1a"],
+            [71, "#121212"], [73, "#101010"], [76, "#0c0c0c"], [79, "#080808"], [82, "#050505"], [86, "#000000"],
+            [92, "#000000"], [100, "#000000"],
+        ],
+        semantic: {
+            BACKGROUND_BASE_LOW: ["#000000", "#f7f7f7"],
+            BACKGROUND_BASE_LOWER: ["#000000", "#efefef"],
+            BACKGROUND_BASE_LOWEST: ["#000000", "#e6e6e6"],
+            BACKGROUND_SURFACE_HIGH: ["#101010", "#ffffff"],
+            BACKGROUND_SURFACE_HIGHEST: ["#161616", "#ffffff"],
+            BACKGROUND_FLOATING: ["#101010", "#ffffff"],
+            BG_SURFACE_RAISED: ["#0a0a0a", "#ffffff"],
+            CARD_BACKGROUND_DEFAULT: ["#000000", "#ffffff"],
+            CARD_SECONDARY_BACKGROUND_DEFAULT: ["#050505", "#f2f2f2"],
+            BACKGROUND_MOD_SUBTLE: ["#0d0d0d", "#ededed"],
+            BACKGROUND_MOD_NORMAL: ["#141414", "#e4e4e4"],
+            BACKGROUND_MOD_STRONG: ["#1c1c1c", "#d9d9d9"],
+            BACKGROUND_MOD_MUTED: ["#1a1a1a", "#dedede"],
+            INPUT_BACKGROUND_DEFAULT: ["#0a0a0a", "#eeeeee"],
+            CHAT_INPUT_BACKGROUND: ["#0a0a0a", "#eeeeee"],
+            MOBILE_CHATINPUT_BACKGROUND_DEFAULT: ["#0a0a0a", "#eeeeee"],
+            BORDER_SUBTLE: ["#262626", "#d4d4d4"],
+        },
+    },
+    {
+        // PRISM (Cncord V4's look): disciplined glass chrome, as far as opaque colors allow. The
+        // chat stays a flat deep slate (no wallpaper, no blur over messages); only the floating
+        // chrome — surface high/highest, the bars at step 73 — is lifted toward a frosted tone,
+        // with a violet edge on borders. Real frosted blur needs native material support and is
+        // deliberately not faked here.
+        key: "prism",
+        name: "PRISM",
+        description: tx("Deep slate with violet glass chrome on the floating bars. The chat stays flat and calm."),
+        accent: "#a78bfa",
+        light: "#c4b5fd",
+        background: "#10131f",
+        grays: [
+            [15, "#c9cedb"], [23, "#b6bccb"], [29, "#9fa6b8"], [35, "#6e768c"], [43, "#4c546e"], [55, "#3f4767"],
+            [64, "#343b58"], [71, "#2a3049"], [73, "#262c44"], [76, "#21273c"], [79, "#1b2133"], [82, "#151a29"],
+            [86, "#10131f"], [92, "#0b0e17"], [100, "#05070d"],
+        ],
+        semantic: {
+            BACKGROUND_BASE_LOW: ["#10131f", "#f4f5fa"],
+            BACKGROUND_BASE_LOWER: ["#0d1019", "#eceef6"],
+            BACKGROUND_BASE_LOWEST: ["#0b0e17", "#e2e5f0"],
+            BACKGROUND_SURFACE_HIGH: ["#262c44", "#ffffff"],
+            BACKGROUND_SURFACE_HIGHEST: ["#2e3550", "#ffffff"],
+            BACKGROUND_FLOATING: ["#262c44", "#ffffff"],
+            BG_SURFACE_RAISED: ["#1b2133", "#fbfbfe"],
+            CARD_BACKGROUND_DEFAULT: ["#161b2b", "#ffffff"],
+            CARD_SECONDARY_BACKGROUND_DEFAULT: ["#1b2133", "#f0f1f8"],
+            BACKGROUND_MOD_SUBTLE: ["#1e2438", "#e8eaf4"],
+            BACKGROUND_MOD_NORMAL: ["#262e47", "#dde1ef"],
+            BACKGROUND_MOD_STRONG: ["#313a59", "#ccd2e6"],
+            BACKGROUND_MOD_MUTED: ["#2a3350", "#d3d9ea"],
+            INPUT_BACKGROUND_DEFAULT: ["#1b2133", "#eceef6"],
+            CHAT_INPUT_BACKGROUND: ["#1b2133", "#eceef6"],
+            MOBILE_CHATINPUT_BACKGROUND_DEFAULT: ["#1b2133", "#eceef6"],
+            BORDER_SUBTLE: ["#3d4666", "#ccd2e4"],
+        },
+    },
 ];
 
 const NEUTRAL_STEPS = Array.from({ length: 100 }, (_, i) => i + 1);
@@ -136,6 +220,7 @@ function makeTheme(preset: Preset): VendettaThemeManifest {
             CONTROL_BRAND_FOREGROUND: brandControl,
             CONTROL_BRAND_FOREGROUND_NEW: brandControl,
             CONTROL_PRIMARY_TEXT_DEFAULT: [onAccent, onAccent],
+            ...preset.semantic,
         },
         rawColors,
     };

@@ -38,3 +38,32 @@ CREATE TABLE IF NOT EXISTS rl (
   count    INTEGER NOT NULL,
   reset_at INTEGER NOT NULL
 );
+
+-- Referral feature (see REFERRAL.md). Existing databases get these from migrate-3-referral.sql.
+CREATE TABLE IF NOT EXISTS referrals (
+  code             TEXT PRIMARY KEY,
+  referrer_sub_id  TEXT NOT NULL UNIQUE,
+  created_at       INTEGER NOT NULL,
+  disabled         INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_referrals_referrer ON referrals(referrer_sub_id);
+
+CREATE TABLE IF NOT EXISTS referral_activations (
+  id              TEXT PRIMARY KEY,
+  referrer_sub_id TEXT NOT NULL,
+  referee_sub_id  TEXT NOT NULL UNIQUE,
+  device_hash     TEXT NOT NULL UNIQUE,
+  source          TEXT NOT NULL DEFAULT 'activate',
+  created_at      INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_referral_activations_referrer ON referral_activations(referrer_sub_id);
+
+CREATE TABLE IF NOT EXISTS referral_rewards (
+  referrer_sub_id TEXT NOT NULL,
+  milestone       INTEGER NOT NULL,
+  days            INTEGER NOT NULL,
+  status          TEXT NOT NULL DEFAULT 'granted',
+  claim_id        TEXT NOT NULL,
+  granted_at      INTEGER NOT NULL,
+  PRIMARY KEY (referrer_sub_id, milestone)
+);

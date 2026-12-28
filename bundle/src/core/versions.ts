@@ -61,14 +61,16 @@ export const isVersionId = (value: unknown): value is VersionId =>
  *
  * The personalities follow what people ask mobile mods for (see RESEARCH-USERS.md): V1 PC-like
  * power with declutter, V2 dark and private, V3 maximum customization, V4 mobile quick
- * navigation, V5 a lab for experiments. There is no true AMOLED-black or old-UI layout theme in
- * the built-ins; Mono is the closest dark look, and no preset can rearrange Discord's screens.
+ * navigation, V5 a lab for experiments. V2 starts on VAULT, the true-black AMOLED theme, and V4
+ * on PRISM, the glass-chrome theme; there is still no old-UI layout theme in the built-ins, and
+ * no preset can rearrange Discord's screens. A version already in use keeps the theme in its
+ * stored profile, so this only decides the first switch into V2 and V4.
  */
 const STARTING_LOOKS: Partial<Record<VersionId, { theme: string; font: string; }>> = {
     v1: { theme: "midnight", font: "Barlow" },
-    v2: { theme: "mono", font: "Atkinson Hyperlegible" },
+    v2: { theme: "vault", font: "Atkinson Hyperlegible" },
     v3: { theme: "forest", font: "Poppins" },
-    v4: { theme: "soft", font: "Fira Sans" },
+    v4: { theme: "prism", font: "Fira Sans" },
     v5: { theme: "neon", font: "VT323" },
 };
 

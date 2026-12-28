@@ -1,5 +1,6 @@
 #import "Settings.h"
 #import "Diagnostics.h"
+#import "Onboarding.h"
 #import "DeviceModels.h"
 #import "Logger.h"
 #import "Utils.h"
@@ -39,7 +40,7 @@
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return 10;
+    return 11;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView
@@ -67,7 +68,8 @@
             @"icon" : @"exclamationmark.bubble",
             @"destructive" : @NO
         },
-        @{@"title" : @"Diagnostics", @"icon" : @"stethoscope", @"destructive" : @NO}
+        @{@"title" : @"Diagnostics", @"icon" : @"stethoscope", @"destructive" : @NO},
+        @{@"title" : @"Setup / Onboarding", @"icon" : @"sparkles", @"destructive" : @NO}
     ];
 
     NSDictionary *option = options[indexPath.row];
@@ -134,10 +136,13 @@
         case 9:
             [self openDiagnostics];
             break;
+        case 10:
+            CNOnboardingShow(YES);
+            break;
         }
     };
 
-    if (indexPath.row != 2 && indexPath.row != 7 && indexPath.row != 8 && indexPath.row != 9) {
+    if (indexPath.row != 2 && indexPath.row != 7 && indexPath.row != 8 && indexPath.row != 9 && indexPath.row != 10) {
         NSString *actionText;
         switch (indexPath.row) {
         case 1:

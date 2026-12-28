@@ -20,7 +20,9 @@ describe("each built-in theme", () => {
     test("there are the Endcord theme and Theme Studio's presets, each with an ID that isn't a link", () => {
         const ids = builtin.builtinThemes().map((t: any) => t.id);
         expect(ids).toContain("endcord:theme/endcord");
-        expect(ids.length).toBe(9);
+        expect(ids).toContain("endcord:theme/vault");
+        expect(ids).toContain("endcord:theme/prism");
+        expect(ids.length).toBe(11);
         for (const id of ids) {
             expect(builtin.isBuiltinTheme(id)).toBe(true);
             expect(/^https?:/.test(id)).toBe(false);
@@ -88,5 +90,25 @@ describe("each built-in theme", () => {
         expect(endcord.rawColors!.NEUTRAL_1).toBe("#f3f6fb");
         expect(endcord.rawColors!.BRAND_500).toBe("#3d74e0");
         expect(endcord.rawColors!.BRAND_360).toBe("#9ccbff");
+    });
+
+    test("VAULT is true black where it counts, and PRISM lifts only its floating chrome", () => {
+        const vault = builtin.builtinTheme("endcord:theme/vault")!;
+        // Chat, under it, and the card surface: AMOLED pixels off, depth from the border alone
+        expect(vault.rawColors!.NEUTRAL_86).toBe("#000000");
+        expect(vault.rawColors!.NEUTRAL_92).toBe("#000000");
+        expect(vault.semanticColors!.BACKGROUND_BASE_LOW[0]).toBe("#000000");
+        expect(vault.semanticColors!.CARD_BACKGROUND_DEFAULT[0]).toBe("#000000");
+        expect(vault.semanticColors!.BORDER_SUBTLE[0]).not.toBe("#000000");
+        // The floating bars (the You Bar) stay near black, and nothing blurs over the chat
+        expect(vault.rawColors!.NEUTRAL_73).toBe("#101010");
+        expect(vault.background).toBeUndefined();
+
+        const prism = builtin.builtinTheme("endcord:theme/prism")!;
+        expect(prism.background).toBeUndefined();
+        // Flat chat, lifted frosted chrome above it
+        expect(prism.semanticColors!.BACKGROUND_BASE_LOW[0]).toBe(prism.rawColors!.NEUTRAL_86);
+        expect(toOklab(prism.semanticColors!.BACKGROUND_SURFACE_HIGH[0] as string).L)
+            .toBeGreaterThan(toOklab(prism.rawColors!.NEUTRAL_86).L);
     });
 });

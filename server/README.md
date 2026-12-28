@@ -71,3 +71,8 @@ New things:
   Use it before you give extra days to somebody who writes to you.
 - Owner keys: `npm run newkeys -- --count 1 --days 365 --owner --batch owner-noir`, then import the .sql file like any other batch.
   An app activated with an owner key gets the Subscribers panel in Settings > Cncord (only if the Discord account is one of the two owners).
+
+## Referral (invite 3 friends, get 5 days free)
+
+Implemented, flag-gated off by default, not deployed. See `REFERRAL.md` for design,
+client contract, deploy and rollback steps. Tests: `npm test`.

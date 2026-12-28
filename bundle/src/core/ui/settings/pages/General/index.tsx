@@ -1,3 +1,4 @@
+import ShareSettings from "@core/cncord/shareSettings";
 import { isSafeMode, toggleSafeMode } from "@core/debug/safeMode";
 import { getLanguage, LANGUAGES, Strings, t } from "@core/i18n";
 import InstagramIcon from "@assets/icons/instagram.png";
@@ -59,6 +60,7 @@ export default function General() {
                     />
                 </TableRowGroup>
                 <Subscription />
+                <ShareSettings />
                 <Versions />
                 <Subscribers />
                 <FaceIdLock />

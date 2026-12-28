@@ -8,6 +8,7 @@ import { isSafeMode, normalizeSafeModeSetting } from "@core/debug/safeMode";
 import initFixes from "@core/fixes";
 import { initFetchI18nStrings } from "@core/i18n";
 import { startLicenseSync, warnWhenEnding } from "@core/license";
+import { applyOnboarding } from "@core/cncord/onboardingApply";
 import { initOverlayHost } from "@core/overlay";
 import { takeDailySnapshot } from "@core/snapshots";
 import { markReady, step } from "@core/timings";
@@ -73,8 +74,12 @@ export default async () => {
         .then(u => lib.unload.push(u))
         .catch(() => alert("Failed to initialize Vendetta plugins"));
 
-    // And then, load Bunny plugins
-    initPlugins();
+    // And then, load Bunny plugins. Once they're up, the native onboarding choices apply
+    // (once per change; a version switch or backup import reloads). Fire-and-forget and
+    // fail-open inside, so it can never block Discord from opening
+    initPlugins()
+        .then(() => applyOnboarding())
+        .catch(e => logger.error("Couldn't apply the onboarding choices", e));
 
     // Update the fonts
     updateFonts();

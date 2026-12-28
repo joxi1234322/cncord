@@ -1,7 +1,8 @@
+import { backupBeforeVersionSwitch } from "@core/cncord/runtime";
 import { t, tx } from "@core/i18n";
 import {
     currentVersion, isVersionBad, lastGoodVersion, revertToLastGoodVersion, switchVersion,
-    VERSIONS, VersionId, versionName, versionStorage,
+    VersionId, versionName, VERSIONS, versionStorage,
 } from "@core/versions";
 import { BundleUpdaterManager } from "@lib/api/native/modules";
 import { useObservable } from "@lib/api/storage";
@@ -27,6 +28,7 @@ async function apply(id: VersionId) {
     if (switching) return;
     switching = true;
     try {
+        await backupBeforeVersionSwitch();
         if (await switchVersion(id)) BundleUpdaterManager.reload();
     } catch (e) {
         logger.error("Couldn't switch the Cncord version", e);
@@ -39,6 +41,7 @@ async function revert() {
     if (switching) return;
     switching = true;
     try {
+        await backupBeforeVersionSwitch();
         if (await revertToLastGoodVersion()) BundleUpdaterManager.reload();
     } catch (e) {
         logger.error("Couldn't go back to the last good version", e);

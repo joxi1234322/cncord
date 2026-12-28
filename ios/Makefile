@@ -12,7 +12,7 @@ TWEAK_NAME = Endcord
 Endcord_FILES = $(wildcard Sources/*.x Sources/*.xm Sources/*.m Sources/*.mm Sources/**/*.x Sources/**/*.xm Sources/**/*.m Sources/**/*.mm)
 Endcord_CFLAGS = -fobjc-arc -DPACKAGE_VERSION='@"$(THEOS_PACKAGE_BASE_VERSION)"' -I$(THEOS_PROJECT_DIR)/Headers
 Endcord_CCFLAGS = -std=c++17 -Wno-c++11-narrowing -I$(THEOS_PROJECT_DIR)/Headers
-Endcord_FRAMEWORKS = Foundation UIKit CoreGraphics CoreText CoreFoundation QuartzCore UniformTypeIdentifiers Security AuthenticationServices UserNotifications LocalAuthentication
+Endcord_FRAMEWORKS = Foundation UIKit AVFoundation CoreGraphics CoreText CoreFoundation QuartzCore UniformTypeIdentifiers Security AuthenticationServices UserNotifications LocalAuthentication
 Endcord_LDFLAGS = -undefined dynamic_lookup
 
 # The key signed bundle releases are checked with (bundle/scripts/sign-release.mjs). ENDCORD_REQUIRE_SIGNED=1 also refuses
