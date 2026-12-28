@@ -189,6 +189,16 @@ jobs:
           else
             echo "::warning::No decrypted BroadcastUpload extension: screen share won't work in this IPA"
           fi
+          # CncGroup remap in app + extension
+          xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=16.0 -dynamiclib -fno-objc-arc -fapplication-extension -framework Foundation -install_name @rpath/CncGroup.dylib ios/CncGroup/CncGroup.m -o "$app/Frameworks/CncGroup.dylib"
+          appexec=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
+          node ios/scripts/insert-dylib.cjs "$app/$appexec" "$app/$appexec" "@rpath/CncGroup.dylib"
+          node ios/scripts/insert-dylib.cjs "$extension/BroadcastUpload" "$extension/BroadcastUpload" "@rpath/CncGroup.dylib"
+          tools=$(python -c 'from cyan import tbhutils; print(tbhutils.get_tools_dir()[1])')
+          "$tools/ldid" -S -M "$extension/BroadcastUpload" || echo "::warning::extension not fakesigned after CncGroup"
+          for B in "$app" "$app"/PlugIns/*.appex; do E=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$B/Info.plist"); echo "== $B/$E"; otool -L "$B/$E"; otool -l "$B/$E" | grep -A2 -E 'LC_LOAD.*DYLIB|LC_RPATH' || true; otool -l "$B/$E" | grep -A4 LC_ENCRYPTION || true; if otool -l "$B/$E" | grep -A4 LC_ENCRYPTION | grep -q 'cryptid 1'; then echo "::error::$E encrypted cryptid 1"; exit 1; fi; done
+          otool -L "$app/$appexec" | grep -q CncGroup.dylib || { echo "::error::app does not load CncGroup"; exit 1; }
+          otool -L "$extension/BroadcastUpload" | grep -q CncGroup.dylib || { echo "::error::extension does not load CncGroup"; exit 1; }
           rm Cncord.ipa
           (cd "$RUNNER_TEMP/endcord" && zip -qry "$GITHUB_WORKSPACE/Cncord.ipa" Payload)
           ls -l Cncord.ipa
