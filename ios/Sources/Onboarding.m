@@ -782,8 +782,8 @@ static UIWindow *gOnboardingWindow;
     [self.stack addArrangedSubview:makeLabel(@"Welcome to Cncord", 30, UIFontWeightBold, CNText())];
     [self.stack addArrangedSubview:makeLabel(
         @"Discord, rebuilt your way: versions, plugins, themes and privacy controls on top of the app you "
-        @"already know.\n\nThis setup takes a minute. Every choice saves as you tap it, Skip keeps the "
-        @"sensible defaults, and you can run it again any time from the recovery menu (shake the phone).",
+        (@"already know.\n\nThis setup takes a minute. Every choice saves as you tap it, Skip keeps the "
+        @"sensible defaults, and you can run it again any time from the recovery menu (shake the phone)."),
         15, UIFontWeightRegular, CNTextDim())];
     [self addNote:@"bolt.fill"
              text:@"Nothing here locks you in. Versions, plugins and every toggle can be changed later in "
@@ -1143,24 +1143,24 @@ static UIWindow *gOnboardingWindow;
 {
     NSArray<NSString *> *help = @[
         @"This setup only saves choices on this phone. Nothing is sent anywhere, and skipping is always safe.",
-        @"A version is a saved set of plugins, theme and font. Normal is the clean start; V1–V5 are presets "
-        @"modelled on the desktop mods. You can switch any time in Settings > Cncord > Versions.",
-        @"VAULT and PRISM are two looks for Cncord's own screens. The preview is a mock of the card style, "
-        @"not a screenshot; the real screens follow the same corners and edges.",
-        @"Plugins run inside Discord on your account. Built-in ones are listed with what they do; anything "
-        @"that could risk the account says so on its page.",
-        @"Tracker wall and silent typing are plugins, so they switch on at the next restart. The Face ID "
-        @"lock is native and applies as soon as you prove it works once.",
-        @"Performance trades effects for battery and memory. The suggestion comes from this phone's memory "
-        @"and Low Power Mode; picking another is fine.",
-        @"Language covers Cncord's menus in the five languages it is translated into. Text size scales "
-        @"Cncord's own text; Discord's follows iOS Dynamic Type.",
-        @"A backup holds settings, versions, plugins, theme and language — never passwords or API keys. "
-        @"The file is checked by Cncord before anything is restored.",
-        @"Signing decides how long this install opens and whether screen sharing can work. Diagnostics in "
-        @"the recovery menu (shake) shows the full picture for your install.",
-        @"Entering Cncord closes this setup. Choices that need a restart apply then; nothing here needs a "
-        @"second confirmation.",
+        (@"A version is a saved set of plugins, theme and font. Normal is the clean start; V1–V5 are presets "
+        @"modelled on the desktop mods. You can switch any time in Settings > Cncord > Versions."),
+        (@"VAULT and PRISM are two looks for Cncord's own screens. The preview is a mock of the card style, "
+        @"not a screenshot; the real screens follow the same corners and edges."),
+        (@"Plugins run inside Discord on your account. Built-in ones are listed with what they do; anything "
+        @"that could risk the account says so on its page."),
+        (@"Tracker wall and silent typing are plugins, so they switch on at the next restart. The Face ID "
+        @"lock is native and applies as soon as you prove it works once."),
+        (@"Performance trades effects for battery and memory. The suggestion comes from this phone's memory "
+        @"and Low Power Mode; picking another is fine."),
+        (@"Language covers Cncord's menus in the five languages it is translated into. Text size scales "
+        @"Cncord's own text; Discord's follows iOS Dynamic Type."),
+        (@"A backup holds settings, versions, plugins, theme and language — never passwords or API keys. "
+        @"The file is checked by Cncord before anything is restored."),
+        (@"Signing decides how long this install opens and whether screen sharing can work. Diagnostics in "
+        @"the recovery menu (shake) shows the full picture for your install."),
+        (@"Entering Cncord closes this setup. Choices that need a restart apply then; nothing here needs a "
+        @"second confirmation."),
     ];
     UIAlertController *alert =
         [UIAlertController alertControllerWithTitle:@"About this screen"
