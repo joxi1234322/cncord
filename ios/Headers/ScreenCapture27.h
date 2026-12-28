@@ -35,7 +35,7 @@
 #define CN_SCREEN_CAPTURE_27_ENABLED_KEY @"cncord.stream.sckit.enabled"
 
 // Forward-declared so includers need no CoreMedia import (and this header links nothing).
-typedef struct __CMSampleBuffer *CMSampleBufferRef;
+#import <CoreMedia/CMSampleBuffer.h>
 
 /** SCStreamOutputType values, as documented for ScreenCaptureKit. */
 typedef NS_ENUM(NSInteger, CNScreenCapture27OutputType) {
