@@ -33,7 +33,7 @@ permissions:
 jobs:
   tweak:
     name: Tweak
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     outputs:
       version: ${{ steps.build.outputs.version }}
     steps:
