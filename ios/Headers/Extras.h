@@ -14,6 +14,11 @@ typedef NS_ENUM(NSInteger, CNHapticKind) {
 extern "C" {
 #endif
 
+/** Liquid Glass: supported only when this iOS really has UIGlassEffect (iOS 26+). */
+BOOL CNLiquidGlassSupported(void);
+NSDictionary *CNLiquidGlassState(void); // {supported, enabled, ios}
+void CNLiquidGlassSet(BOOL on);
+
 /** The iOS 26 glass effect when this iOS has it, otherwise a blur. nil in a build without the extras. */
 UIVisualEffect *CNGlassEffect(void);
 

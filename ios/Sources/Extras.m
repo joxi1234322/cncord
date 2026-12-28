@@ -19,11 +19,30 @@ static const NSTimeInterval kRelockAfter = 30;
 
 #pragma mark - Glass and haptics
 
+static NSString *const kGlassKey = @"cncord.liquidGlass.enabled";
+BOOL CNLiquidGlassSupported(void)
+{
+    // Runtime detection, not device guessing: the class exists only on iOS 26+.
+    return NSClassFromString(@"UIGlassEffect") != nil;
+}
+NSDictionary *CNLiquidGlassState(void)
+{
+    BOOL supported = CNLiquidGlassSupported();
+    id pref = [NSUserDefaults.standardUserDefaults objectForKey:kGlassKey];
+    return @{ @"supported" : @(supported),
+              @"enabled" : @(supported && (!pref || [pref boolValue])),
+              @"ios" : UIDevice.currentDevice.systemVersion ?: @"" };
+}
+void CNLiquidGlassSet(BOOL on)
+{
+    if (!CNLiquidGlassSupported()) return; // never pretend on unsupported iPhones
+    [NSUserDefaults.standardUserDefaults setBool:on forKey:kGlassKey];
+}
+
 UIVisualEffect *CNGlassEffect(void)
 {
-    // iOS 26 has a glass effect. The class is looked up by name, so this also builds with an older SDK, and an older
-    // iOS gets a blur instead
-    Class glass = NSClassFromString(@"UIGlassEffect");
+    Class glass = CNLiquidGlassState()[@"enabled"] && [CNLiquidGlassState()[@"enabled"] boolValue]
+        ? NSClassFromString(@"UIGlassEffect") : nil;
     if (glass) {
         id effect = [[glass alloc] init];
         if ([effect isKindOfClass:[UIVisualEffect class]]) return effect;
@@ -275,6 +294,9 @@ __attribute__((constructor)) static void cncordExtrasInit(void)
 
 // A build without the extras
 UIVisualEffect *CNGlassEffect(void) { return nil; }
+BOOL CNLiquidGlassSupported(void) { return NO; }
+NSDictionary *CNLiquidGlassState(void) { return @{ @"supported" : @NO, @"enabled" : @NO, @"ios" : @"" }; }
+void CNLiquidGlassSet(BOOL on) {}
 void CNHaptic(CNHapticKind kind) {}
 NSDictionary *CNFaceIDState(void) { return @{ @"available" : @NO, @"enabled" : @NO, @"method" : @"" }; }
 void CNFaceIDSet(BOOL on) {}

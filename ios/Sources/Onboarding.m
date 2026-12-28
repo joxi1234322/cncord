@@ -23,7 +23,7 @@
 //   cncord.onboarding.fontSize         string "s" | "m" | "l" | "xl"
 //   cncord.onboarding.import.pending   BOOL   a backup file waits for the bundle to restore it
 //   cncord.onboarding.import.path      string Documents-relative path of that file
-//   cncord.loginVideo.enabled          BOOL   default YES
+//   cncord.loginVideo.enabled          BOOL   default NO (Discord normal first; user enables in Start Video)
 // The same choices are mirrored to Documents/pyoncord/cncord/onboarding.json after every change,
 // because that is what the bundle can already read (readFile("cncord/onboarding.json")). Native
 // code cannot switch versions, enable plugins or set the bundle language — those reload JS — so
@@ -107,7 +107,7 @@ NSDictionary *CNOnboardingPrefs(void)
             @"pending" : @([prefs() boolForKey:kImportPendingKey]),
             @"path" : prefString(kImportPathKey, @""),
         },
-        @"loginVideo" : @{ @"enabled" : @(![prefs() objectForKey:kLoginVideoKey] || [prefs() boolForKey:kLoginVideoKey]),
+        @"loginVideo" : @{ @"enabled" : @([prefs() boolForKey:kLoginVideoKey]),
                           @"muted" : @([prefs() boolForKey:kStartMutedKey]),
                           @"custom" : @(CNStartVideoCustomPath() != nil) },
         @"updatedAt" : @((long long)[NSDate date].timeIntervalSince1970),
@@ -382,14 +382,14 @@ static void finishLoginVideo(void)
 
 @end
 
-void CNLoginVideoShow(void (^done)(void))
+static void cnLoginVideoShow(BOOL force, void (^done)(void))
 {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (gVideoWindow || isAppExtension()) {
             if (done) done();
             return;
         }
-        BOOL enabled = ![prefs() objectForKey:kLoginVideoKey] || [prefs() boolForKey:kLoginVideoKey];
+        BOOL enabled = force || [prefs() boolForKey:kLoginVideoKey]; // OFF by default
         if (!enabled) {
             if (done) done();
             return;
@@ -455,6 +455,8 @@ void CNLoginVideoShow(void (^done)(void))
         [gVideoPlayer play];
     });
 }
+
+void CNLoginVideoShow(void (^done)(void)) { cnLoginVideoShow(NO, done); }
 
 #pragma mark - Signing truth (read, never guessed)
 
@@ -1241,12 +1243,20 @@ void CNStartVideoSettingsShow(void)
         UIViewController *top = topViewController();
         if (!top) return;
         BOOL muted = [prefs() boolForKey:kStartMutedKey];
+        BOOL enabled = [prefs() boolForKey:kLoginVideoKey];
         BOOL custom = CNStartVideoCustomPath() != nil;
         UIAlertController *sheet = [UIAlertController
             alertControllerWithTitle:@"Start Video"
-                             message:custom ? @"Your own file plays when Cncord starts. Tap it to skip."
-                                            : @"The Cncord video plays when the app starts. Pick your own MP4 or sound file to replace it."
+                             message:!enabled ? @"Off: Discord opens normally. Turn it on only if you want a start video."
+                                              : (custom ? @"Your own file plays when Cncord starts. Tap it to skip."
+                                                        : @"The Cncord video plays when the app starts. Pick your own MP4 or sound file to replace it.")
                       preferredStyle:UIAlertControllerStyleActionSheet];
+        [sheet addAction:[UIAlertAction actionWithTitle:enabled ? @"Start video: ON — turn off" : @"Start video: OFF — turn on"
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction *a) {
+            setPref(@(!enabled), kLoginVideoKey);
+            mirrorPrefsToFile();
+        }]];
         [sheet addAction:[UIAlertAction actionWithTitle:@"Choose my MP4 / sound…"
                                                   style:UIAlertActionStyleDefault
                                                 handler:^(UIAlertAction *a) {
@@ -1273,7 +1283,7 @@ void CNStartVideoSettingsShow(void)
         }
         [sheet addAction:[UIAlertAction actionWithTitle:@"Preview now"
                                                   style:UIAlertActionStyleDefault
-                                                handler:^(UIAlertAction *a) { CNLoginVideoShow(nil); }]];
+                                                handler:^(UIAlertAction *a) { cnLoginVideoShow(YES, nil); }]];
         [sheet addAction:[UIAlertAction actionWithTitle:@"Done" style:UIAlertActionStyleCancel handler:nil]];
         sheet.popoverPresentationController.sourceView = top.view;
         sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(top.view.bounds), CGRectGetMidY(top.view.bounds), 1, 1);

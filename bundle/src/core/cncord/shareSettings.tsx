@@ -30,7 +30,8 @@ import { findAssetId } from "@lib/api/assets";
 import { showToast } from "@lib/ui/toasts";
 import { logger } from "@lib/utils/logger";
 import { clipboard } from "@metro/common";
-import { TableRow, TableRowGroup } from "@metro/common/components";
+import { openAlert } from "@lib/ui/alerts";
+import { AlertActionButton, AlertActions, AlertModal, TableRow, TableRowGroup } from "@metro/common/components";
 import { semanticColors } from "@ui/color";
 import { useCallback, useEffect, useState } from "react";
 import { Share, View } from "react-native";
@@ -58,9 +59,10 @@ export interface Referral {
     daysLeft: number | null;
 }
 
+export type ReferralFailure = "no-auth" | "unavailable" | "error";
 type ReferralState =
     | { status: "loading"; }
-    | { status: "unavailable"; }
+    | { status: "failed"; failure: ReferralFailure; }
     | { status: "ready"; referral: Referral; claiming: boolean; };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -148,24 +150,30 @@ async function referralCall(auth: LicenseAuth, path: string): Promise<ReferralAn
  * Progress first (it answers when expired too); /code only to create a code progress
  * doesn't have yet, and its failure (an expired subscription) keeps the progress answer.
  */
-export async function fetchReferral(): Promise<Referral | null> {
+export async function fetchReferralState(): Promise<{ referral: Referral; } | { failure: ReferralFailure; }> {
     const auth = readAuth();
-    if (!auth) return null;
+    // No auth = no activated key on THIS install/server yet (e.g. already logged into
+    // Discord but key never entered, or entered on the old server). That is not
+    // "coming soon" and must not be shown as such.
+    if (!auth) return { failure: "no-auth" };
     try {
         const progress = await referralCall(auth, "/v1/referral/progress");
         if (progress.kind !== "ok") {
             if (progress.kind === "error") logger.warn("Referral progress wasn't in the expected shape");
-            return null;
+            return { failure: progress.kind === "unavailable" ? "unavailable" : "error" };
         }
-        if (progress.referral.code) return progress.referral;
+        if (progress.referral.code) return { referral: progress.referral };
         const created = await referralCall(auth, "/v1/referral/code").catch(() => null);
-        return created?.kind === "ok" ? created.referral : progress.referral;
+        return { referral: created?.kind === "ok" ? created.referral : progress.referral };
     } catch (e) {
-        // Unreachable, timed out, or an answer in another shape: all read the same to the
-        // user — not active yet — and none of them may show invented progress
-        logger.warn("Referrals aren't available from the license server yet", e);
-        return null;
+        logger.warn("Referral fetch failed", e);
+        return { failure: "error" };
     }
+}
+
+export async function fetchReferral(): Promise<Referral | null> {
+    const result = await fetchReferralState();
+    return "referral" in result ? result.referral : null;
 }
 
 /**
@@ -218,8 +226,10 @@ export default function ShareSettings() {
 
     const load = useCallback(async () => {
         setState({ status: "loading" });
-        const referral = await fetchReferral();
-        setState(referral ? { status: "ready", referral, claiming: false } : { status: "unavailable" });
+        const result = await fetchReferralState();
+        setState("referral" in result
+            ? { status: "ready", referral: result.referral, claiming: false }
+            : { status: "failed", failure: result.failure });
     }, []);
 
     useEffect(() => {
@@ -241,17 +251,33 @@ export default function ShareSettings() {
 
     const friendsIcon = <TableRow.Icon source={(findAssetId("FriendsIcon") ?? findAssetId("StarIcon"))!} />;
 
+    const explain = () => openAlert(
+        "cncord-share-how",
+        <AlertModal
+            title={t("How sharing works")}
+            content={t("1. Activate your Cncord key first (Settings > Cncord).\n2. Come back here — your code and 0/3 progress appear.\n3. Tap Share with friends and send the link/code.\n4. Your friend installs Cncord and enters your code when activating.\n5. When 3 friends activated, tap Claim here for free days.")}
+            actions={<AlertActions><AlertActionButton text={t("Got it")} variant="primary" /></AlertActions>}
+        />,
+    );
+
     if (state.status !== "ready") {
+        const failureText = state.status === "loading"
+            ? t("Checking your referral…")
+            : state.failure === "no-auth"
+                ? t("Activate your key first, then your code and 0/3 appear here. Tap for steps.")
+                : state.failure === "unavailable"
+                    ? t("Referrals aren't active on the server yet. Tap for how it will work.")
+                    : t("Couldn't reach the license server. Check connection, then Check again. Tap for steps.");
         return (
             <TableRowGroup title={t("Share Cncord")}>
                 <TableRow
+                    arrow
                     label={t("Share Cncord IPA with friends")}
-                    subLabel={state.status === "loading"
-                        ? t("Checking your referral…")
-                        : t("Coming soon — referrals aren't active yet")}
+                    subLabel={failureText}
                     icon={friendsIcon}
+                    onPress={explain}
                 />
-                {state.status === "unavailable" && (
+                {state.status === "failed" && (
                     <TableRow
                         arrow
                         label={t("Check again")}
@@ -270,7 +296,9 @@ export default function ShareSettings() {
     return (
         <TableRowGroup title={t("Share Cncord")}>
             <TableRow
+                arrow
                 label={t("Share Cncord IPA with friends")}
+                onPress={explain}
                 subLabel={t("{count}/{needed} friends joined · {reward}", {
                     count: referral.count,
                     needed: referral.needed,

@@ -10,6 +10,7 @@
 #import "Diagnostics.h"
 #import "LoaderConfig.h"
 #import "Extras.h"
+#import "Onboarding.h"
 #import "LicenseGate.h"
 #import "Logger.h"
 #import "Utils.h"
@@ -403,6 +404,17 @@ static NSDictionary<NSString *, BridgeHandler> *bridgeHandlers(void)
             },
             @"cncord.battery.info": ^id(NSArray *args) {
                 return CNBatteryInfo();
+            },
+            @"cncord.startVideo.show": ^id(NSArray *args) {
+                CNStartVideoSettingsShow();
+                return @YES;
+            },
+            @"cncord.glass.get": ^id(NSArray *args) {
+                return CNLiquidGlassState();
+            },
+            @"cncord.glass.set": ^id(NSArray *args) {
+                CNLiquidGlassSet(args.count > 0 && [args[0] boolValue]);
+                return CNLiquidGlassState();
             },
             @"endcord.smoothType.configure": ^id(NSArray *args) {
                 configureSmoothCaret(args);

@@ -433,7 +433,15 @@ static NSArray<NSArray<NSString *> *> *broadcastRows(NSString **footer)
 
     *footer = @"A missing Discord class means this Discord renamed it and the hook for it never installed; the log "
               @"says which. Tap a row to copy it, or Copy for the whole report.";
+    NSString *verdict;
+    if (!appexThere) verdict = @"No broadcast extension in this install: re-install the full IPA (not dylib-only).";
+    else if (!CNSignedAppGroup() && !CNBroadcastLinkKeyFound())
+        verdict = @"Signer stripped the app group and no loopback key: streaming cannot reach the app. Re-sign keeping extensions/app group.";
+    else if (!CNSignedAppGroup())
+        verdict = @"No signed app group (common with free signing): streaming must use the loopback link below. If the extension event says could not reach the app, the app was not listening in time.";
+    else verdict = @"App group present. Streaming still needs a real test: another account must see live screen + audio.";
     return @[
+        @[ @"Streaming verdict", verdict ],
         @[ @"BroadcastUpload.appex", appexThere ? appex : @"not in this install (PlugIns/BroadcastUpload.appex missing)" ],
         @[ @"Extension bundle ID", orNone([info[@"CFBundleIdentifier"] isKindOfClass:NSString.class]
                                                ? info[@"CFBundleIdentifier"]

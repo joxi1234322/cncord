@@ -149,14 +149,16 @@ NSString *CNSignedAppGroup(void)
                      groups ? NSStringFromClass(object_getClass(groups)) : @"absent");
             return;
         }
+        // App and extension must pick the SAME group even if the signer lists them in a
+        // different order in each process (Sideloadly free does rename/reorder): sort, then
+        // prefer a Discord-named group. Picking groups[0] could split app and extension.
+        NSMutableArray<NSString *> *usable = [NSMutableArray array];
         for (id name in groups)
-        {
-            if ([name isKindOfClass:NSString.class] && [name length])
-            {
-                group = name;
-                break;
-            }
-        }
+            if ([name isKindOfClass:NSString.class] && [name length]) [usable addObject:name];
+        [usable sortUsingSelector:@selector(compare:)];
+        for (NSString *name in usable)
+            if ([name.lowercaseString containsString:@"discord"]) { group = name; break; }
+        if (!group) group = usable.firstObject;
         if (group)
             BunnyLog(@"Signed with app group %@ (%lu entitled)", group, (unsigned long)[groups count]);
         else

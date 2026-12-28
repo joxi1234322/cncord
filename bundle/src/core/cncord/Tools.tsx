@@ -12,6 +12,8 @@ import { useObservable } from "@lib/api/storage";
 import { useProxy } from "@core/vendetta/storage";
 import { findAssetId } from "@lib/api/assets";
 import { Stack, TableRow, TableRowGroup, TableSwitchRow, Text } from "@metro/common/components";
+import { callLoaderMethod } from "@lib/api/native/modules";
+import { useState } from "react";
 import { ScrollView } from "react-native";
 
 import { unseenCount } from "./ledger";
@@ -93,6 +95,48 @@ function ExtrasRows() {
     </TableRowGroup>;
 }
 
+type GlassState = { supported: boolean; enabled: boolean; ios?: string; };
+function readGlass(): GlassState | null {
+    try { return callLoaderMethod<GlassState>("cncord.glass.get") ?? null; } catch { return null; }
+}
+
+/** Start Video + Liquid Glass: real native rows, never fake. Unsupported = explained, disabled. */
+function NativeRows() {
+    const [glass, setGlass] = useState<GlassState | null>(() => readGlass());
+    const [videoError, setVideoError] = useState(false);
+    return <TableRowGroup title={t("Start & look")}>
+        <TableRow
+            arrow
+            label={t("Start Video")}
+            subLabel={videoError
+                ? t("This build's native side didn't answer. Update Cncord, then try again.")
+                : t("Off by default — Discord opens normally. Tap to turn on, pick your own MP4/sound, mute, or preview.")}
+            icon={icon("VideoIcon")}
+            onPress={() => {
+                try { callLoaderMethod("cncord.startVideo.show"); setVideoError(false); }
+                catch { setVideoError(true); }
+            }}
+        />
+        {glass?.supported
+            ? <TableSwitchRow
+                label={t("Liquid Glass")}
+                subLabel={t("Your iPhone supports it (iOS {ios}). Glass look on Cncord screens.", { ios: glass.ios ?? "" })}
+                icon={icon("StarIcon")}
+                value={glass.enabled}
+                onValueChange={(v: boolean) => {
+                    try { setGlass(callLoaderMethod<GlassState>("cncord.glass.set", v)); } catch { /* keep state */ }
+                }}
+            />
+            : <TableRow
+                label={t("Liquid Glass")}
+                subLabel={glass
+                    ? t("Not supported on this iPhone/iOS{ios} — needs iOS 26+. Cncord uses a blur fallback instead.", { ios: glass.ios ? ` (${glass.ios})` : "" })
+                    : t("This build's native side didn't report Liquid Glass support.")}
+                icon={icon("StarIcon")}
+            />}
+    </TableRowGroup>;
+}
+
 export default function CncordTools() {
     useProxy(cncordTools);
     const tracker = readTrackerCounter();
@@ -102,6 +146,7 @@ export default function CncordTools() {
     return <ScrollView contentContainerStyle={{ padding: 12 }}>
         <Stack spacing={16}>
             <SigningRows />
+            <NativeRows />
             <ExtrasRows />
             <TableRowGroup title={t("Privacy")}>
                 <TableRow

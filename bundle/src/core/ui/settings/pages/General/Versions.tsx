@@ -10,16 +10,17 @@ import { openAlert } from "@lib/ui/alerts";
 import { logger } from "@lib/utils/logger";
 import { AlertActionButton, AlertActions, AlertModal, TableRow, TableRowGroup, Text } from "@metro/common/components";
 import { useRef } from "react";
-import { Animated, Pressable, View } from "react-native";
+import { findAssetId } from "@lib/api/assets";
+import { Animated, Image, Pressable, View } from "react-native";
 
 /** Each version's personality: the look and plugins it starts with, in one line */
-const CARDS: Record<VersionId, { color: string; about: string; }> = {
-    normal: { color: "#3d74e0", about: tx("Your own setup, clean and stable") },
-    v1: { color: "#7aa2ff", about: tx("Vencord spirit: PC power tools, message logger, declutter") },
-    v2: { color: "#d8d8d8", about: tx("Nightcord spirit: dark Mono look, privacy, anti-delete") },
-    v3: { color: "#74d49a", about: tx("Equicord spirit: maximum customization and profile cosmetics") },
-    v4: { color: "#c4a7e7", about: tx("Unbound spirit: mobile quick navigation, pinned DMs") },
-    v5: { color: "#ff3d9a", about: tx("The lab: experiments and toys, expect rough edges") },
+const CARDS: Record<VersionId, { color: string; icon: string; about: string; }> = {
+    normal: { color: "#5865F2", icon: "ClydeIcon", about: tx("Your own setup, clean and stable") },
+    v1: { color: "#7aa2ff", icon: "WrenchIcon", about: tx("Vencord spirit: PC power tools, message logger, declutter") },
+    v2: { color: "#d8d8d8", icon: "ShieldIcon", about: tx("Nightcord spirit: dark Mono look, privacy, anti-delete") },
+    v3: { color: "#74d49a", icon: "PaintPaletteIcon", about: tx("Equicord spirit: maximum customization and profile cosmetics") },
+    v4: { color: "#c4a7e7", icon: "MobilePhoneIcon", about: tx("Unbound spirit: mobile quick navigation, pinned DMs") },
+    v5: { color: "#ff3d9a", icon: "ScienceIcon", about: tx("The lab: experiments and toys, expect rough edges") },
 };
 
 let switching = false;
@@ -89,7 +90,7 @@ function confirmRevert(lastGood: VersionId) {
 function VersionCard({ id, selected, lastGood, bad }: { id: VersionId; selected: boolean; lastGood: boolean; bad: boolean; }) {
     const scale = useRef(new Animated.Value(1)).current;
     const spring = (toValue: number) => Animated.spring(scale, { toValue, useNativeDriver: true, speed: 30, bounciness: 8 }).start();
-    const { color, about } = CARDS[id];
+    const { color, icon, about } = CARDS[id];
     const state = selected
         ? t("Active")
         : bad
@@ -108,7 +109,9 @@ function VersionCard({ id, selected, lastGood, bad }: { id: VersionId; selected:
                 onPress={() => confirm(id)}
                 style={{ padding: 14, borderRadius: 18, borderWidth: 2, borderColor: selected ? color : "transparent", backgroundColor: `${color}26` }}
             >
-                <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: color, marginBottom: 10 }} />
+                <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: color, marginBottom: 10, alignItems: "center", justifyContent: "center" }}>
+                    <Image source={findAssetId(icon) ?? findAssetId("ClydeIcon")} style={{ width: 24, height: 24, tintColor: "#ffffff" }} />
+                </View>
                 <Text variant="text-md/bold">{versionName(id)}</Text>
                 <Text variant="text-xs/medium" color="text-muted">{state}</Text>
                 {!selected && (bad || lastGood) && (

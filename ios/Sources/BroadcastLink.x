@@ -32,8 +32,8 @@
 #define LINK_TIMEOUT    2
 #define LINK_NONCE      32
 // The app may still be setting its voice engine up when the extension starts. A refused loopback connect comes back
-// at once, so the window is the delays between attempts: 12 attempts is about 5.5 seconds of waiting for the app.
-#define LINK_ATTEMPTS    12
+// at once, so the window is the delays between attempts: 24 attempts is about 11.5 seconds of waiting for the app.
+#define LINK_ATTEMPTS    24
 #define LINK_RETRY_DELAY 500000
 
 @protocol DCDBroadcastSocketServerDelegate
