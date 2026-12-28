@@ -7,12 +7,12 @@
 
 import { t } from "@core/i18n";
 import { turnOnAfterBanRisk } from "@core/ui/settings/pages/Plugins/confirmBanRisk";
-import { disablePlugin, enablePlugin, isPluginEnabled, pluginSettings } from "@lib/addons/plugins";
-import { useObservable } from "@lib/api/storage";
 import { useProxy } from "@core/vendetta/storage";
+import { disablePlugin, enablePlugin, isPluginEnabled, pluginSettings } from "@lib/addons/plugins";
 import { findAssetId } from "@lib/api/assets";
-import { Stack, TableRow, TableRowGroup, TableSwitchRow, Text } from "@metro/common/components";
 import { callLoaderMethod } from "@lib/api/native/modules";
+import { useObservable } from "@lib/api/storage";
+import { Stack, TableRow, TableRowGroup, TableSwitchRow, Text } from "@metro/common/components";
 import { useState } from "react";
 import { ScrollView } from "react-native";
 
@@ -120,7 +120,7 @@ function NativeRows() {
         {glass?.supported
             ? <TableSwitchRow
                 label={t("Liquid Glass")}
-                subLabel={t("Your iPhone supports it (iOS {ios}). Glass look on Cncord screens.", { ios: glass.ios ?? "" })}
+                subLabel={t("Off until you turn it on (iOS {ios} supports it). Turning it on or off restarts Cncord, then glass is on Cncord's screens, buttons and cards — light on the phone. Discord's own screens stay as they are.", { ios: glass.ios ?? "" })}
                 icon={icon("StarIcon")}
                 value={glass.enabled}
                 onValueChange={(v: boolean) => {

@@ -1,4 +1,4 @@
-import { ApplicationCommand, ApplicationCommandInputType, ApplicationCommandType, BunnyApplicationCommand } from "@lib/api/commands/types";
+import { ApplicationCommand, ApplicationCommandInputType, ApplicationCommandOptionType, ApplicationCommandType, Argument, BunnyApplicationCommand } from "@lib/api/commands/types";
 import { after, instead } from "@lib/api/patcher";
 import { logger } from "@lib/utils/logger";
 import { findByStoreName } from "@metro";
@@ -22,7 +22,9 @@ export function patchCommands() {
         require("@core/commands/eval"),
         require("@core/commands/debug"),
         require("@core/commands/plugins"),
-        require("@core/commands/reload")
+        require("@core/commands/reload"),
+        require("@core/commands/normal"),
+        require("@core/commands/back")
     ].forEach(r => registerCommand(r.default()));
 
     const unpatchTyped = patchTypedCommands();
@@ -40,11 +42,37 @@ export const registeredCommandCount = () => commands.length;
 /** The registered commands themselves, for the self-test to run each one */
 export const registeredCommands = (): readonly ApplicationCommand[] => commands;
 
-/** The Endcord command a message is, when it's just "/name" and the command needs nothing more */
-function typedCommand(content: unknown) {
+/**
+ * The Endcord command a message is, with its arguments: "/name" when the command needs nothing
+ * more, or "/name words…" when the command takes one string option the words can fill — that's
+ * what makes the typed "/back cncord" run the back command with to="cncord" instead of posting
+ * in the chat. Anything else (an unknown name, words for a command with no string option, a
+ * required option the words can't satisfy) is not intercepted and sends as a normal message.
+ * Exported pure over a command list so the test can pin the parsing down.
+ */
+export function parseTypedCommand(content: unknown, available: readonly ApplicationCommand[]):
+    { command: ApplicationCommand; args: Argument[]; } | undefined {
     if (typeof content !== "string") return undefined;
-    const name = /^\/([\w-]+)$/.exec(content.trim())?.[1]?.toLowerCase();
-    return name ? commands.find(c => c.name === name && c.__bunny?.shouldHide?.() !== false && !c.options?.some(o => o.required)) : undefined;
+    const match = /^\/([\w-]+)(?:\s+([\s\S]+))?$/.exec(content.trim());
+    if (!match) return undefined;
+    const name = match[1].toLowerCase();
+    const words = match[2]?.trim();
+    const command = available.find(c => c.name === name && c.__bunny?.shouldHide?.() !== false);
+    if (!command) return undefined;
+    if (!words) {
+        return command.options?.some(o => o.required) ? undefined : { command, args: [] };
+    }
+    const stringOption = command.options?.find(o => o.type === ApplicationCommandOptionType.STRING);
+    // The words fill the string option; any other required option would still be missing
+    if (!stringOption || command.options?.some(o => o.required && o !== stringOption)) return undefined;
+    return {
+        command,
+        args: [{ type: stringOption.type, name: stringOption.name, value: words, focused: undefined, options: [] }],
+    };
+}
+
+function typedCommand(content: unknown) {
+    return parseTypedCommand(content, commands);
 }
 
 /**
@@ -53,12 +81,12 @@ function typedCommand(content: unknown) {
  */
 function patchTypedCommands() {
     return instead("sendMessage", messageUtil, function (this: any, args, orig) {
-        const command = typedCommand(args[1]?.content);
-        if (!command) return orig.apply(this, args);
+        const typed = typedCommand(args[1]?.content);
+        if (!typed) return orig.apply(this, args);
         const channel = findByStoreName("ChannelStore")?.getChannel?.(args[0]);
         const guild = channel?.guild_id ? findByStoreName("GuildStore")?.getGuild?.(channel.guild_id) : undefined;
         try {
-            command.execute([], { channel: channel ?? { id: args[0] }, guild });
+            typed.command.execute(typed.args, { channel: channel ?? { id: args[0] }, guild });
         } catch (e) {
             logger.error("Failed to execute command", e);
         }

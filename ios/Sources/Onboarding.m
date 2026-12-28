@@ -1218,11 +1218,39 @@ NSString *CNStartVideoCustomPath(void)
     return [[NSFileManager defaultManager] fileExistsAtPath:path] ? path : nil;
 }
 
+// Single instance, always: pressing Start Video again while its sheet (or the file picker it
+// opened) is up must do nothing, never stack a second sheet on the first. Each flag is set
+// before presenting and cleared on every way out — every action, Cancel, an outside tap that
+// dismisses the popover (the presentation delegate below), picking a file, and cancelling the
+// picker — so the sheet can always be opened again afterwards.
+static BOOL gStartVideoSheetUp;
+static BOOL gStartVideoPickerUp;
+// Bumped per presentation, so a safety check for one sheet/picker can never clear the flag
+// of a newer one opened in the meantime
+static NSUInteger gStartVideoSheetGeneration;
+static NSUInteger gStartVideoPickerGeneration;
+
+@interface CNStartVideoDismissGuard : NSObject <UIAdaptivePresentationControllerDelegate,
+                                                 UIPopoverPresentationControllerDelegate>
+@end
+@implementation CNStartVideoDismissGuard
+- (void)presentationControllerDidDismiss:(UIPresentationController *)presentationController
+{
+    gStartVideoSheetUp = NO;
+}
+- (void)popoverPresentationControllerDidDismissPopover:(UIPopoverPresentationController *)popover
+{
+    gStartVideoSheetUp = NO;
+}
+@end
+static CNStartVideoDismissGuard *gStartVideoDismissGuard;
+
 @interface CNStartVideoPicker : NSObject <UIDocumentPickerDelegate>
 @end
 @implementation CNStartVideoPicker
 - (void)documentPicker:(UIDocumentPickerViewController *)picker didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls
 {
+    gStartVideoPickerUp = NO;
     NSURL *url = urls.firstObject;
     if (!url) return;
     BOOL scoped = [url startAccessingSecurityScopedResource];
@@ -1234,14 +1262,24 @@ NSString *CNStartVideoCustomPath(void)
     setPref(@YES, kLoginVideoKey);
     mirrorPrefsToFile();
 }
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)picker
+{
+    gStartVideoPickerUp = NO;
+}
 @end
 static CNStartVideoPicker *gStartPicker;
 
 void CNStartVideoSettingsShow(void)
 {
     dispatch_async(dispatch_get_main_queue(), ^{
+        if (gStartVideoSheetUp || gStartVideoPickerUp) return; // already up: never stack a second
         UIViewController *top = topViewController();
-        if (!top) return;
+        // topViewController() walks to the presented end of the chain, so if that end is an
+        // alert or a picker (this sheet included, however it got there) or is mid-presentation,
+        // presenting from it is exactly how sheets used to stack. Wait for a clean presenter.
+        if (!top || top.presentedViewController || top.isBeingPresented || top.isBeingDismissed ||
+            [top isKindOfClass:UIAlertController.class] ||
+            [top isKindOfClass:UIDocumentPickerViewController.class]) return;
         BOOL muted = [prefs() boolForKey:kStartMutedKey];
         BOOL enabled = [prefs() boolForKey:kLoginVideoKey];
         BOOL custom = CNStartVideoCustomPath() != nil;
@@ -1254,40 +1292,72 @@ void CNStartVideoSettingsShow(void)
         [sheet addAction:[UIAlertAction actionWithTitle:enabled ? @"Start video: ON — turn off" : @"Start video: OFF — turn on"
                                                   style:UIAlertActionStyleDefault
                                                 handler:^(UIAlertAction *a) {
+            gStartVideoSheetUp = NO;
             setPref(@(!enabled), kLoginVideoKey);
             mirrorPrefsToFile();
         }]];
         [sheet addAction:[UIAlertAction actionWithTitle:@"Choose my MP4 / sound…"
                                                   style:UIAlertActionStyleDefault
                                                 handler:^(UIAlertAction *a) {
+            gStartVideoSheetUp = NO;
+            if (gStartVideoPickerUp) return; // one picker at a time, same rule as the sheet
+            gStartVideoPickerUp = YES;
             gStartPicker = [CNStartVideoPicker new];
             NSArray<UTType *> *types = @[ UTTypeMovie, UTTypeAudio, UTTypeMPEG4Movie, UTTypeMP3 ];
             UIDocumentPickerViewController *picker =
                 [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:types asCopy:YES];
             picker.delegate = gStartPicker;
             picker.allowsMultipleSelection = NO;
+            NSUInteger generation = ++gStartVideoPickerGeneration;
             [top presentViewController:picker animated:YES completion:nil];
+            // If the presentation silently failed (presenter mid-dismissal), don't leave the
+            // flag stuck and Start Video dead until the next restart
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                if (generation == gStartVideoPickerGeneration && gStartVideoPickerUp &&
+                    !picker.presentingViewController) gStartVideoPickerUp = NO;
+            });
         }]];
         [sheet addAction:[UIAlertAction actionWithTitle:muted ? @"Sound: OFF — turn on" : @"Sound: ON — mute"
                                                   style:UIAlertActionStyleDefault
                                                 handler:^(UIAlertAction *a) {
+            gStartVideoSheetUp = NO;
             setPref(@(!muted), kStartMutedKey);
         }]];
         if (custom) {
             [sheet addAction:[UIAlertAction actionWithTitle:@"Reset to Cncord video"
                                                       style:UIAlertActionStyleDestructive
                                                     handler:^(UIAlertAction *a) {
+                gStartVideoSheetUp = NO;
                 [[NSFileManager defaultManager] removeItemAtPath:cnStartVideoFile() error:nil];
                 mirrorPrefsToFile();
             }]];
         }
         [sheet addAction:[UIAlertAction actionWithTitle:@"Preview now"
                                                   style:UIAlertActionStyleDefault
-                                                handler:^(UIAlertAction *a) { cnLoginVideoShow(YES, nil); }]];
-        [sheet addAction:[UIAlertAction actionWithTitle:@"Done" style:UIAlertActionStyleCancel handler:nil]];
+                                                handler:^(UIAlertAction *a) {
+            gStartVideoSheetUp = NO;
+            cnLoginVideoShow(YES, nil);
+        }]];
+        [sheet addAction:[UIAlertAction actionWithTitle:@"Done"
+                                                  style:UIAlertActionStyleCancel
+                                                handler:^(UIAlertAction *a) { gStartVideoSheetUp = NO; }]];
         sheet.popoverPresentationController.sourceView = top.view;
         sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(top.view.bounds), CGRectGetMidY(top.view.bounds), 1, 1);
+        // An outside tap on the popover (iPad) dismisses without any action running; the
+        // delegate clears the flag then, so the sheet is never stuck "up" invisibly.
+        if (!gStartVideoDismissGuard) gStartVideoDismissGuard = [CNStartVideoDismissGuard new];
+        sheet.presentationController.delegate = gStartVideoDismissGuard;
+        sheet.popoverPresentationController.delegate = gStartVideoDismissGuard;
+        gStartVideoSheetUp = YES; // before presenting: a fast second press lands on the guard
+        NSUInteger generation = ++gStartVideoSheetGeneration;
         [top presentViewController:sheet animated:YES completion:nil];
+        // Same stuck-flag safety as the picker, if the presentation silently failed
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            if (generation == gStartVideoSheetGeneration && gStartVideoSheetUp &&
+                !sheet.presentingViewController) gStartVideoSheetUp = NO;
+        });
     });
 }
 
@@ -1305,6 +1375,7 @@ static BOOL existingInstall(void)
 __attribute__((constructor)) static void cncordOnboardingInit(void)
 {
     if (isAppExtension()) return; // extensions have no screen to set up
+    if (CNPlainModeEnabled()) return; // /normal: no login video, no onboarding over plain Discord
     static BOOL firstActivation = YES;
     [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification
                                                       object:nil

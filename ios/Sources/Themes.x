@@ -313,6 +313,7 @@ void initializeThemeColors(NSDictionary *semanticColors, NSDictionary *rawColors
 
 %ctor {
     if (isAppExtension()) return;
+    if (CNPlainModeEnabled()) return; // /normal: no theme hooks over plain Discord (stored theme isn't loaded either)
 
     NSBundle* bundle = [NSBundle bundleWithPath:@"/System/Library/PrivateFrameworks/TextInputUI.framework"];
 	if (!bundle.loaded) [bundle load];

@@ -190,6 +190,7 @@ void patchFonts(NSDictionary<NSString *, NSString *> *mainFonts, NSString *fontD
         if (isAppExtension()) return;
 
         fontMap = [NSMutableDictionary dictionary];
+        if (CNPlainModeEnabled()) return; // /normal: Discord's own fonts, no hooks installed
 
         // Safe mode turns fonts off, as the bundle's fonts page says
         NSDictionary *fontDict = isSafeModeEnabled()

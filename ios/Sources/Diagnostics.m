@@ -3,6 +3,7 @@
 #import "BroadcastLink.h"
 #import "Extras.h"
 #import "Logger.h"
+#import "ScreenCapture27.h"
 #import "Utils.h"
 
 #import <objc/runtime.h>
@@ -440,6 +441,7 @@ static NSArray<NSArray<NSString *> *> *broadcastRows(NSString **footer)
     else if (!CNSignedAppGroup())
         verdict = @"No signed app group (common with free signing): streaming must use the loopback link below. If the extension event says could not reach the app, the app was not listening in time.";
     else verdict = @"App group present. Streaming still needs a real test: another account must see live screen + audio.";
+    verdict = [@"ReplayKit extension path: " stringByAppendingString:verdict];
     return @[
         @[ @"Streaming verdict", verdict ],
         @[ @"BroadcastUpload.appex", appexThere ? appex : @"not in this install (PlugIns/BroadcastUpload.appex missing)" ],
@@ -462,6 +464,81 @@ static NSArray<NSArray<NSString *> *> *broadcastRows(NSString **footer)
     ];
 }
 
+/**
+ * The iOS 27 ScreenCaptureKit path (ScreenCapture27.m), beside the ReplayKit extension path above. Both
+ * verdicts are shown because they fail for different reasons: the extension path on signing/app-group, this
+ * one on iOS version, the screen-recording entitlement, and — until Discord's broadcast socket protocol or
+ * an in-process sample-buffer sink is found — on having nowhere to send the frames it captures.
+ */
+static NSArray<NSArray<NSString *> *> *screenCapture27Rows(NSString **footer)
+{
+    NSDictionary *status = CNScreenCapture27Status();
+    id pickerAvailable = status[@"pickerAvailable"];
+    id lastError = status[@"lastError"];
+    id lastEvent = status[@"lastEvent"];
+    id outputs = status[@"outputs"];
+    id frameSize = status[@"lastFrameSize"];
+    id lastFrameAt = status[@"lastFrameAt"];
+    id startedAt = status[@"startedAt"];
+    NSMutableArray<NSString *> *modes = [NSMutableArray array];
+    for (id mode in status[@"backgroundModes"])
+        if ([mode isKindOfClass:NSString.class]) [modes addObject:mode];
+    BOOL modesReady = [modes containsObject:@"screen-capture"] && [modes containsObject:@"audio"];
+
+    *footer = @"Off by default (cncord.stream.sckit.enabled): with it off, Discord's broadcast picker is "
+              @"untouched on every iOS. On iOS 27+ with it on, tapping that picker presents the "
+              @"ScreenCaptureKit picker instead, and cancelling returns to the ReplayKit picker. Captured "
+              @"frames are counted here; they reach viewers only once a Discord sink exists (see verdict).";
+    return @[
+        @[ @"ScreenCaptureKit verdict", status[@"verdict"] ],
+        @[ @"iOS version", status[@"iosVersion"] ],
+        @[ @"ScreenCaptureKit available",
+           [status[@"available"] boolValue] ? @"yes (iOS 27+, classes present, picker available)"
+                                             : @"no (needs iOS 27+ and the ScreenCaptureKit classes)" ],
+        @[ @"Picker isAvailable",
+           [pickerAvailable isKindOfClass:NSNumber.class]
+               ? ([pickerAvailable boolValue] ? @"yes" : @"NO — the system says the picker cannot be used here")
+               : @"not reported by this iOS" ],
+        @[ @"Path enabled (cncord.stream.sckit.enabled)",
+           [status[@"enabled"] boolValue] ? @"YES — picker taps present the ScreenCaptureKit picker"
+                                           : @"no (default; ReplayKit picker untouched)" ],
+        @[ @"State", status[@"state"] ],
+        @[ @"Last event", [lastEvent isKindOfClass:NSString.class] ? lastEvent : @"nothing yet" ],
+        @[ @"Frames captured",
+           [NSString stringWithFormat:@"%@ video, %@ audio buffers, %@ microphone buffers", status[@"videoFrames"],
+                                      status[@"audioBuffers"], status[@"microphoneBuffers"]] ],
+        @[ @"Outputs attached", [outputs isKindOfClass:NSString.class] ? outputs : @"none yet" ],
+        @[ @"Last frame",
+           [frameSize isKindOfClass:NSString.class]
+               ? [NSString stringWithFormat:@"%@, %@", frameSize,
+                                            [lastFrameAt isKindOfClass:NSDate.class] ? dateText(lastFrameAt)
+                                                                                      : @"time unknown"]
+               : @"no frame captured yet" ],
+        @[ @"Capture started",
+           [startedAt isKindOfClass:NSDate.class] ? dateText(startedAt) : @"not started in this process" ],
+        @[ @"Last error", [lastError isKindOfClass:NSString.class] ? lastError : @"none" ],
+        @[ @"com.apple.developer.screen-recording entitlement",
+           [status[@"entitlement"] isEqualToString:@"present"]
+               ? @"present in this signature"
+               : ([status[@"entitlement"] isEqualToString:@"missing"]
+                      ? @"MISSING — stripped by the signer or never granted; capture fails with -3803"
+                      : @"could not be read from this signature") ],
+        @[ @"NSScreenCaptureUsageDescription",
+           [status[@"usageDescriptionPresent"] boolValue]
+               ? @"present in Info.plist"
+               : @"MISSING from Info.plist (ios/scripts/patch-info-plist.cjs adds it at build time)" ],
+        @[ @"UIBackgroundModes",
+           [NSString stringWithFormat:@"%@%@",
+                                      modes.count ? [modes componentsJoinedByString:@", "] : @"none",
+                                      modesReady ? @"" : @" — needs screen-capture and audio for this path"] ],
+        @[ @"Discord frame sink",
+           [status[@"sink"] isEqualToString:@"handler-registered"]
+               ? @"a sample handler is registered; frames go to it"
+               : @"none — captured-but-no-Discord-sink (no class here takes CMSampleBuffers for screen share; "
+                 @"Discord's broadcast socket protocol is unknown)" ],
+    ];
+}
+
 /** The two things people open this screen for, before the detail: can it share, and when does signing end */
 static NSArray<NSArray<NSString *> *> *glanceRows(void)
 {
@@ -472,9 +549,16 @@ static NSArray<NSArray<NSString *> *> *glanceRows(void)
                                                  appexThere ? @"present" : @"MISSING",
                                                  CNBroadcastLinkKeyFound() ? @"found" : @"none",
                                                  CNSignedAppGroup() ?: @"none (loopback link carries the share)"];
+    NSDictionary *sckit = CNScreenCapture27Status();
+    NSString *sckitShare = [NSString stringWithFormat:@"%@, %@, state %@, %@ video frames (see ScreenCaptureKit "
+                                                      @"section; frames have no Discord sink yet)",
+                                                      [sckit[@"available"] boolValue] ? @"available" : @"unavailable",
+                                                      [sckit[@"enabled"] boolValue] ? @"ENABLED" : @"off (default)",
+                                                      sckit[@"state"], sckit[@"videoFrames"]];
     return @[
         @[ @"Owners", @"Noir · Cfno" ],
         @[ @"Screen sharing", share ],
+        @[ @"Screen sharing (iOS 27 ScreenCaptureKit)", sckitShare ],
         @[ @"Last share event (extension)", statusText(YES) ],
         @[ @"Last share event (app)", statusText(NO) ],
         @[ @"Signing expires", profile ? expiryText(profileExpiry(profile))
@@ -519,14 +603,18 @@ static NSArray<NSArray<NSString *> *> *glanceRows(void)
 {
     [super viewWillAppear:animated];
     // Read fresh every time it opens: a share attempt since the last look is the point of the screen
-    NSString *versionFooter, *groupFooter, *broadcastFooter, *signingFooter;
+    NSString *versionFooter, *groupFooter, *broadcastFooter, *signingFooter, *screenCaptureFooter;
     NSArray *versions = versionRows(&versionFooter);
     NSArray *groups = appGroupRows(&groupFooter);
     NSArray *broadcast = broadcastRows(&broadcastFooter);
+    NSArray *screenCapture = screenCapture27Rows(&screenCaptureFooter);
     NSArray *signing = signingRows(&signingFooter);
     self.sections = @[
         @{@"title" : @"At a glance", @"rows" : glanceRows()},
         @{@"title" : @"Screen sharing", @"rows" : broadcast, @"footer" : broadcastFooter ?: @""},
+        @{@"title" : @"Screen sharing (iOS 27 ScreenCaptureKit)",
+          @"rows" : screenCapture,
+          @"footer" : screenCaptureFooter ?: @""},
         @{@"title" : @"Signing", @"rows" : signing, @"footer" : signingFooter ?: @""},
         @{@"title" : @"App", @"rows" : appRows()},
         @{@"title" : @"Cncord version", @"rows" : versions, @"footer" : versionFooter ?: @""},

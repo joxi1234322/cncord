@@ -238,6 +238,57 @@ void resetCustomBundleURL(UIViewController *presenter) {
     gracefulExit(presenter);
 }
 
+#pragma mark - Plain Discord mode (/normal, /back cncord)
+
+static NSString *const kPlainDiscordKey = @"cncord.plainDiscord";
+
+BOOL CNPlainModeEnabled(void) {
+    return [NSUserDefaults.standardUserDefaults boolForKey:kPlainDiscordKey];
+}
+
+void CNPlainModeSet(BOOL plain) {
+    // The flag is the whole state: nothing is deleted or reset, so coming back restores the
+    // exact version, plugins, theme and settings the user left. Synchronized because the
+    // caller usually restarts the app right after, and the flag must survive that exit.
+    [NSUserDefaults.standardUserDefaults setBool:plain forKey:kPlainDiscordKey];
+    [NSUserDefaults.standardUserDefaults synchronize];
+}
+
+void CNPlainModeInstallBackWatcher(void) {
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        // In plain mode the JS bundle never loads, so no slash command can run; the way back
+        // has to be native. The composer is a UITextView: the moment its whole text is exactly
+        // "/back cncord" (extra spaces and capitals forgiven), clear it, drop the flag and
+        // restart into Cncord. Guarded to plain mode only, so in Cncord the real /back command
+        // handles it and typing the words in a message does nothing here.
+        [[NSNotificationCenter defaultCenter]
+            addObserverForName:UITextViewTextDidChangeNotification
+                        object:nil
+                         queue:[NSOperationQueue mainQueue]
+                    usingBlock:^(NSNotification *note) {
+                        static BOOL returning;
+                        if (returning || !CNPlainModeEnabled()) return;
+                        if (![note.object isKindOfClass:UITextView.class]) return;
+                        UITextView *composer = note.object;
+                        NSArray<NSString *> *words = [composer.text
+                            componentsSeparatedByCharactersInSet:
+                                NSCharacterSet.whitespaceAndNewlineCharacterSet];
+                        NSMutableArray<NSString *> *kept = [NSMutableArray array];
+                        for (NSString *word in words) if (word.length) [kept addObject:word];
+                        NSString *typed = [kept componentsJoinedByString:@" "].lowercaseString;
+                        if (![typed isEqualToString:@"/back cncord"]) return;
+                        returning = YES;
+                        composer.text = @"";
+                        CNPlainModeSet(NO);
+                        BunnyLog(@"Plain mode: /back cncord typed, restarting into Cncord");
+                        // A beat so the cleared composer is seen before the app closes
+                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)),
+                                       dispatch_get_main_queue(), ^{ reloadApp(nil); });
+                    }];
+    });
+}
+
 BOOL isSafeModeEnabled(void) {
     NSDictionary *settings = readJSONFile([getStorageDirectory() URLByAppendingPathComponent:@"VENDETTA_SETTINGS"]);
     if (![settings isKindOfClass:[NSDictionary class]]) return NO;

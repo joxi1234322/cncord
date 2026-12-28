@@ -345,6 +345,7 @@ void configureSmoothCaret(NSArray *args)
 %ctor
 {
     if (isAppExtension()) return;
+    if (CNPlainModeEnabled()) return; // /normal: Discord's own caret (the bundle that enables this isn't loaded anyway)
 
     gColor     = UIColor.whiteColor;
     gTiming    = timingNamed(@"ease");

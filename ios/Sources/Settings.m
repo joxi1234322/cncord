@@ -40,7 +40,7 @@
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return 12;
+    return 13;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView
@@ -70,7 +70,10 @@
         },
         @{@"title" : @"Diagnostics", @"icon" : @"stethoscope", @"destructive" : @NO},
         @{@"title" : @"Setup / Onboarding", @"icon" : @"sparkles", @"destructive" : @NO},
-        @{@"title" : @"Start Video", @"icon" : @"play.rectangle.fill", @"destructive" : @NO}
+        @{@"title" : @"Start Video", @"icon" : @"play.rectangle.fill", @"destructive" : @NO},
+        // Plain Discord (/normal) and the way back. The shake menu is the one Cncord surface
+        // that stays reachable in plain mode, so this row must always be here.
+        @{@"title" : @"Plain Discord (/normal)", @"icon" : @"eye.slash.fill", @"destructive" : @NO}
     ];
 
     NSDictionary *option = options[indexPath.row];
@@ -86,6 +89,13 @@
 
     if (indexPath.row == 0) {
         cell.textLabel.text = isSafeModeEnabled() ? @"Disable Safe Mode" : @"Enable Safe Mode";
+    }
+    if (indexPath.row == 12) {
+        BOOL plain = CNPlainModeEnabled();
+        cell.textLabel.text = plain ? @"Back to Cncord (restart)" : @"Plain Discord — /normal (restart)";
+        cell.imageView.image = [UIImage systemImageNamed:plain ? @"arrow.uturn.backward.circle.fill"
+                                                                : @"eye.slash.fill"
+                                       withConfiguration:config];
     }
     cell.accessoryType =
         indexPath.row == 9 ? UITableViewCellAccessoryDisclosureIndicator : UITableViewCellAccessoryNone;
@@ -143,10 +153,16 @@
         case 11:
             CNStartVideoSettingsShow();
             break;
+        case 12:
+            // Only the flag flips; settings and data stay exactly as they are, and the
+            // restart lands in plain Discord (or back in Cncord) from the first screen.
+            CNPlainModeSet(!CNPlainModeEnabled());
+            reloadApp(self);
+            break;
         }
     };
 
-    if (indexPath.row != 2 && indexPath.row != 7 && indexPath.row != 8 && indexPath.row != 9 && indexPath.row != 10 && indexPath.row != 11) {
+    if (indexPath.row != 2 && indexPath.row != 7 && indexPath.row != 8 && indexPath.row != 9 && indexPath.row != 10 && indexPath.row != 11 && indexPath.row != 12) {
         NSString *actionText;
         switch (indexPath.row) {
         case 1:

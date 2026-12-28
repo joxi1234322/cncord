@@ -29,20 +29,33 @@ NSDictionary *CNLiquidGlassState(void)
 {
     BOOL supported = CNLiquidGlassSupported();
     id pref = [NSUserDefaults.standardUserDefaults objectForKey:kGlassKey];
+    // OFF until the user turns it on: no saved choice means off, not on.
     return @{ @"supported" : @(supported),
-              @"enabled" : @(supported && (!pref || [pref boolValue])),
+              @"enabled" : @(supported && [pref boolValue]),
               @"ios" : UIDevice.currentDevice.systemVersion ?: @"" };
 }
 void CNLiquidGlassSet(BOOL on)
 {
     if (!CNLiquidGlassSupported()) return; // never pretend on unsupported iPhones
+    BOOL wasOn = [CNLiquidGlassState()[@"enabled"] boolValue];
     [NSUserDefaults.standardUserDefaults setBool:on forKey:kGlassKey];
+    // Synchronized because the restart below exits the process; the choice must survive it.
+    [NSUserDefaults.standardUserDefaults synchronize];
+    if (wasOn == on) return; // already in that state: no pointless restart
+    // Restart so every Cncord card is rebuilt with the new effect instead of a mix of glass and
+    // blur. Honest scope: this glasses Cncord's own native screens (the cards that use
+    // CNGlassEffect — subscription, onboarding, Face ID). Discord's React Native UI is not
+    // native views and is not glassed by this; nothing here can change that.
+    // A short delay lets the switch animate and the bridge answer before the app closes.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{ reloadApp(nil); });
+    });
 }
 
 UIVisualEffect *CNGlassEffect(void)
 {
-    Class glass = CNLiquidGlassState()[@"enabled"] && [CNLiquidGlassState()[@"enabled"] boolValue]
-        ? NSClassFromString(@"UIGlassEffect") : nil;
+    Class glass = [CNLiquidGlassState()[@"enabled"] boolValue] ? NSClassFromString(@"UIGlassEffect") : nil;
     if (glass) {
         id effect = [[glass alloc] init];
         if ([effect isKindOfClass:[UIVisualEffect class]]) return effect;
@@ -250,7 +263,7 @@ static void tryUnlock(void)
 
 static void showLock(void)
 {
-    if (gLockWindow) return;
+    if (gLockWindow || CNPlainModeEnabled()) return; // plain Discord: nothing of Cncord shows
     UIWindowScene *scene = nil;
     for (UIScene *candidate in UIApplication.sharedApplication.connectedScenes) {
         if (![candidate isKindOfClass:[UIWindowScene class]]) continue;
@@ -272,6 +285,7 @@ static BOOL awayLongEnough(void)
 __attribute__((constructor)) static void cncordExtrasInit(void)
 {
     if (isAppExtension()) return; // the extensions have no screen to lock
+    if (CNPlainModeEnabled()) return; // /normal: no Face ID lock over plain Discord
 
     NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
     NSOperationQueue *main = [NSOperationQueue mainQueue];

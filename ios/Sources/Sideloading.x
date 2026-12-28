@@ -10,6 +10,7 @@
 #import "BroadcastLink.h"
 #import "Diagnostics.h"
 #import "Logger.h"
+#import "ScreenCapture27.h"
 #import "Utils.h"
 
 typedef struct __CMSDecoder *CMSDecoderRef;
@@ -276,6 +277,19 @@ static void moveStandInAppGroup(NSFileManager *fileManager, NSURL *shared)
         preferredExtension = rewritten;
     }
     %orig(preferredExtension);
+}
+
+- (void)didMoveToWindow
+{
+    %orig;
+    // iOS 27 ScreenCaptureKit path (ScreenCapture27.m), off unless cncord.stream.sckit.enabled is on: only
+    // then, and only where ScreenCaptureKit capture exists, does a transparent overlay take this picker's
+    // tap and present the system content-sharing picker instead. With the default off this installs
+    // nothing and the ReplayKit picker above is exactly Discord's, as on every older iOS. The overlay is
+    // installed on presentation rather than presenting the SCKit picker automatically here: Discord is
+    // still animating its own sheet in at this point, and the user keeps the choice — cancelling the
+    // SCKit picker returns to this picker, still working underneath.
+    CNInstallScreenCapture27Overlay(self);
 }
 %end
 

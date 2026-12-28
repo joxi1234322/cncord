@@ -435,22 +435,31 @@ static NSArray<NSDictionary *> *aboutSections(void)
     ];
 }
 
-// One block of the About screen: an icon, a heading and its points
+// Discord palette for the gate screens (always dark, on black)
+static UIColor *CNDiscordBlurple(void) { return [UIColor colorWithRed:0x58 / 255.0 green:0x65 / 255.0 blue:0xF2 / 255.0 alpha:1]; }
+static UIColor *CNDiscordCard(void) { return [UIColor colorWithRed:0x2B / 255.0 green:0x2D / 255.0 blue:0x31 / 255.0 alpha:1]; }
+static UIColor *CNDiscordPanel(void) { return [UIColor colorWithRed:0x1E / 255.0 green:0x1F / 255.0 blue:0x22 / 255.0 alpha:1]; }
+static UIColor *CNDiscordBody(void) { return [UIColor colorWithRed:0xDB / 255.0 green:0xDE / 255.0 blue:0xE1 / 255.0 alpha:1]; }
+static UIColor *CNDiscordMuted(void) { return [UIColor colorWithRed:0x94 / 255.0 green:0x9B / 255.0 blue:0xA4 / 255.0 alpha:1]; }
+
+// One block of the About screen: a Discord-style grouped card, blurple badge, heading and its points
 static UIView *aboutSectionView(NSDictionary *section)
 {
     UIView *box = [UIView new];
-    box.backgroundColor = CNFill();
+    box.backgroundColor = CNDiscordCard();
     box.layer.cornerRadius = 16;
     box.layer.cornerCurve = kCACornerCurveContinuous;
+    box.layer.borderWidth = 1;
+    box.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.06].CGColor;
 
     UIView *badge = [UIView new];
     badge.translatesAutoresizingMaskIntoConstraints = NO;
-    badge.backgroundColor = [CNAccent() colorWithAlphaComponent:0.18];
+    badge.backgroundColor = CNDiscordBlurple();
     badge.layer.cornerRadius = 9;
     badge.layer.cornerCurve = kCACornerCurveContinuous;
     UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:section[@"symbol"]]];
     icon.translatesAutoresizingMaskIntoConstraints = NO;
-    icon.tintColor = CNAccent();
+    icon.tintColor = UIColor.whiteColor;
     icon.contentMode = UIViewContentModeScaleAspectFit;
     [badge addSubview:icon];
 
@@ -458,11 +467,12 @@ static UIView *aboutSectionView(NSDictionary *section)
     heading.translatesAutoresizingMaskIntoConstraints = NO;
     heading.text = section[@"title"];
     heading.font = [UIFont systemFontOfSize:16 weight:UIFontWeightBold];
-    heading.textColor = CNText();
+    heading.textColor = UIColor.whiteColor;
     heading.numberOfLines = 0;
 
     NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
-    style.paragraphSpacing = 6;
+    style.paragraphSpacing = 8;
+    style.lineSpacing = 3;
     style.headIndent = 12;
     NSMutableString *text = [NSMutableString string];
     for (NSString *bullet in section[@"bullets"]) {
@@ -474,7 +484,7 @@ static UIView *aboutSectionView(NSDictionary *section)
     body.numberOfLines = 0;
     body.attributedText = [[NSAttributedString alloc] initWithString:text
                                                           attributes:@{ NSFontAttributeName : [UIFont systemFontOfSize:14 weight:UIFontWeightRegular],
-                                                                        NSForegroundColorAttributeName : CNTextDim(),
+                                                                        NSForegroundColorAttributeName : CNDiscordBody(),
                                                                         NSParagraphStyleAttributeName : style }];
     [box addSubview:badge];
     [box addSubview:heading];
@@ -528,11 +538,21 @@ static UIImage *sparkImage(void)
 @property (nonatomic, strong) UIButton *acceptButton;
 @property (nonatomic, strong) UIButton *openButton;
 @property (nonatomic, strong) UIActivityIndicatorView *spinner;
+@property (nonatomic, strong) UIView *cardView;
+@property (nonatomic, strong) UIView *eyeLeft;
+@property (nonatomic, strong) UIView *eyeRight;
+@property (nonatomic, strong) NSTimer *blinkTimer;
+@property (nonatomic, strong) NSTimer *reopenTimer;
+@property (nonatomic, assign) BOOL eyesClosed;
 @property (nonatomic, strong) CAGradientLayer *glowA;
 @property (nonatomic, strong) CAGradientLayer *glowB;
 @property (nonatomic, assign) GateKind kind;
 @property (nonatomic, assign) BOOL busy;
 - (void)showKind:(GateKind)kind message:(NSString *)message isError:(BOOL)isError;
+- (void)setEyesClosed:(BOOL)closed animated:(BOOL)animated;
+- (void)noteKeyTyping;
+- (void)scheduleBlink;
+- (void)animateEntranceForViews:(NSArray<UIView *> *)views;
 @end
 
 @implementation CNGateViewController
@@ -554,7 +574,7 @@ static UIImage *sparkImage(void)
     button.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
     if (filled) {
         [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-        button.backgroundColor = CNAccent();
+        button.backgroundColor = CNDiscordBlurple();
         button.layer.cornerRadius = 14;
         button.layer.cornerCurve = kCACornerCurveContinuous;
         [button.heightAnchor constraintEqualToConstant:52].active = YES;
@@ -563,10 +583,41 @@ static UIImage *sparkImage(void)
     return button;
 }
 
+- (UIView *)makeEye
+{
+    UIView *eye = [UIView new];
+    eye.translatesAutoresizingMaskIntoConstraints = NO;
+    eye.backgroundColor = UIColor.whiteColor;
+    eye.layer.cornerRadius = 7;
+    eye.layer.cornerCurve = kCACornerCurveContinuous;
+    eye.layer.shadowColor = UIColor.blackColor.CGColor;
+    eye.layer.shadowOpacity = 0.35;
+    eye.layer.shadowRadius = 2;
+    eye.layer.shadowOffset = CGSizeMake(0, 1);
+    eye.userInteractionEnabled = NO;
+    eye.accessibilityElementsHidden = YES;
+    UIView *pupil = [UIView new];
+    pupil.translatesAutoresizingMaskIntoConstraints = NO;
+    pupil.backgroundColor = [UIColor colorWithRed:0x11 / 255.0 green:0x12 / 255.0 blue:0x14 / 255.0 alpha:1];
+    pupil.layer.cornerRadius = 3;
+    pupil.userInteractionEnabled = NO;
+    [eye addSubview:pupil];
+    [NSLayoutConstraint activateConstraints:@[
+        [eye.widthAnchor constraintEqualToConstant:14],
+        [eye.heightAnchor constraintEqualToConstant:17],
+        [pupil.widthAnchor constraintEqualToConstant:6],
+        [pupil.heightAnchor constraintEqualToConstant:6],
+        [pupil.centerXAnchor constraintEqualToAnchor:eye.centerXAnchor],
+        [pupil.centerYAnchor constraintEqualToAnchor:eye.centerYAnchor constant:1],
+    ]];
+    return eye;
+}
+
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-    self.view.backgroundColor = CNScreenBackground(); // follows light and dark
+    self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark; // dynamic colours + glass resolve dark
+    self.view.backgroundColor = UIColor.blackColor;
 
     // A scroll view: small phones, landscape and the keyboard all just scroll, nothing is cut off
     self.scroll = [UIScrollView new];
@@ -596,6 +647,10 @@ static UIImage *sparkImage(void)
     ]];
 
     // The card: iOS 26 glass (a blur before it) on a build with the extras, a plain card without
+    self.glowA = [self glowWithColor:CNDiscordBlurple()];
+    self.glowB = [self glowWithColor:[UIColor colorWithRed:0.75 green:0.30 blue:0.70 alpha:1]];
+    [self.view.layer insertSublayer:self.glowB atIndex:0];
+    [self.view.layer insertSublayer:self.glowA atIndex:0];
     UIVisualEffect *effect = CNGlassEffect();
     UIView *card;
     UIView *cardContent;
@@ -603,15 +658,15 @@ static UIImage *sparkImage(void)
         UIVisualEffectView *glass = [[UIVisualEffectView alloc] initWithEffect:effect];
         card = glass;
         cardContent = glass.contentView;
-        self.glowA = [self glowWithColor:CNAccent()];
-        self.glowB = [self glowWithColor:[UIColor colorWithRed:0.75 green:0.30 blue:0.70 alpha:1]];
-        [self.view.layer insertSublayer:self.glowB atIndex:0];
-        [self.view.layer insertSublayer:self.glowA atIndex:0];
+        card.backgroundColor = [CNDiscordPanel() colorWithAlphaComponent:0.72];
     } else {
         card = [UIView new];
-        card.backgroundColor = CNCardFill();
+        card.backgroundColor = CNDiscordPanel();
         cardContent = card;
     }
+    self.cardView = card;
+    card.layer.borderWidth = 1;
+    card.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.08].CGColor;
     card.translatesAutoresizingMaskIntoConstraints = NO;
     card.layer.cornerRadius = 30;
     card.layer.cornerCurve = kCACornerCurveContinuous;
@@ -632,7 +687,7 @@ static UIImage *sparkImage(void)
 
     // The home screen icon, or the animated check mark of the welcome screen in its place
     self.iconView = [[UIImageView alloc] initWithImage:CNAppIcon() ?: [UIImage systemImageNamed:@"lock.shield.fill"]];
-    self.iconView.tintColor = CNAccent();
+    self.iconView.tintColor = CNDiscordBlurple();
     self.iconView.contentMode = UIViewContentModeScaleAspectFill;
     self.iconView.clipsToBounds = YES;
     self.iconView.layer.cornerRadius = 18;
@@ -648,6 +703,18 @@ static UIImage *sparkImage(void)
         [self.iconView.topAnchor constraintEqualToAnchor:iconHolder.topAnchor],
         [self.iconView.bottomAnchor constraintEqualToAnchor:iconHolder.bottomAnchor],
     ]];
+    // Eyes on the logo: they close while a key is typed (privacy) and look again when typing stops.
+    // Overlay views on iconHolder (iconView clips to its rounded corners); closed = scaleY squashed to a line.
+    self.eyeLeft = [self makeEye];
+    self.eyeRight = [self makeEye];
+    [iconHolder addSubview:self.eyeLeft];
+    [iconHolder addSubview:self.eyeRight];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.eyeLeft.centerXAnchor constraintEqualToAnchor:self.iconView.centerXAnchor constant:-15],
+        [self.eyeRight.centerXAnchor constraintEqualToAnchor:self.iconView.centerXAnchor constant:15],
+        [self.eyeLeft.centerYAnchor constraintEqualToAnchor:self.iconView.topAnchor constant:32],
+        [self.eyeRight.centerYAnchor constraintEqualToAnchor:self.iconView.topAnchor constant:32],
+    ]];
     self.badgeHolder = [UIView new];
     self.badge = [UIView new];
     self.badge.translatesAutoresizingMaskIntoConstraints = NO;
@@ -660,18 +727,18 @@ static UIImage *sparkImage(void)
         [self.badge.centerYAnchor constraintEqualToAnchor:self.badgeHolder.centerYAnchor],
     ]];
 
-    self.titleLabel = [self labelWithSize:32 weight:UIFontWeightBold color:CNText()];
+    self.titleLabel = [self labelWithSize:32 weight:UIFontWeightBold color:UIColor.whiteColor];
     self.titleLabel.text = @"Cncord";
-    self.subtitleLabel = [self labelWithSize:16 weight:UIFontWeightRegular color:CNTextDim()];
+    self.subtitleLabel = [self labelWithSize:16 weight:UIFontWeightRegular color:CNDiscordBody()];
     self.subtitleLabel.text = @"Enter your key to get your subscription";
 
     // "Dev: Cfno X Noir" as a small pill
-    UILabel *devText = [self labelWithSize:12 weight:UIFontWeightSemibold color:CNTextDim()];
+    UILabel *devText = [self labelWithSize:12 weight:UIFontWeightSemibold color:CNDiscordBody()];
     devText.text = @"Dev: Cfno X Noir";
     devText.translatesAutoresizingMaskIntoConstraints = NO;
     UIView *pill = [UIView new];
     pill.translatesAutoresizingMaskIntoConstraints = NO;
-    pill.backgroundColor = CNFill();
+    pill.backgroundColor = CNDiscordCard();
     pill.layer.cornerRadius = 13;
     pill.layer.cornerCurve = kCACornerCurveContinuous;
     [pill addSubview:devText];
@@ -688,7 +755,7 @@ static UIImage *sparkImage(void)
     ]];
 
     NSString *discordVersion = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?";
-    self.versionLabel = [self labelWithSize:12 weight:UIFontWeightRegular color:CNTextFaint()];
+    self.versionLabel = [self labelWithSize:12 weight:UIFontWeightRegular color:CNDiscordMuted()];
     self.versionLabel.text = [NSString stringWithFormat:@"Version %@ \u00B7 Discord %@", kCncordVersion, discordVersion];
 
     self.aboutStack = [UIStackView new];
@@ -697,13 +764,18 @@ static UIImage *sparkImage(void)
     for (NSDictionary *section in aboutSections()) [self.aboutStack addArrangedSubview:aboutSectionView(section)];
 
     self.field = [UITextField new];
-    self.field.backgroundColor = CNFill();
-    self.field.textColor = CNText();
+    self.field.backgroundColor = [UIColor colorWithRed:0x11 / 255.0 green:0x12 / 255.0 blue:0x14 / 255.0 alpha:1];
+    self.field.textColor = UIColor.whiteColor;
+    self.field.tintColor = CNDiscordBlurple();
+    self.field.keyboardAppearance = UIKeyboardAppearanceDark;
+    self.field.layer.borderWidth = 1;
+    self.field.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.08].CGColor;
+    [self.field addTarget:self action:@selector(fieldEditingChanged) forControlEvents:UIControlEventEditingChanged];
     self.field.font = [UIFont monospacedSystemFontOfSize:18 weight:UIFontWeightMedium];
     self.field.textAlignment = NSTextAlignmentCenter;
     self.field.attributedPlaceholder = [[NSAttributedString alloc]
         initWithString:@"XXXXX-XXXXX-XXXXX-XXXXX"
-            attributes:@{ NSForegroundColorAttributeName : CNTextFaint() }];
+            attributes:@{ NSForegroundColorAttributeName : CNDiscordMuted() }];
     self.field.autocapitalizationType = UITextAutocapitalizationTypeAllCharacters;
     self.field.autocorrectionType = UITextAutocorrectionTypeNo;
     self.field.spellCheckingType = UITextSpellCheckingTypeNo;
@@ -714,7 +786,7 @@ static UIImage *sparkImage(void)
     self.field.layer.cornerCurve = kCACornerCurveContinuous;
     self.field.delegate = self;
     UIImageView *keyIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"key.fill"]];
-    keyIcon.tintColor = CNTextDim();
+    keyIcon.tintColor = CNDiscordMuted();
     keyIcon.contentMode = UIViewContentModeScaleAspectFit;
     keyIcon.frame = CGRectMake(16, 0, 18, 52);
     UIView *keyPad = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 42, 52)];
@@ -728,25 +800,25 @@ static UIImage *sparkImage(void)
     self.continueButton = [self buttonWithTitle:@"Continue" filled:YES action:@selector(continueTapped)];
     self.openButton = [self buttonWithTitle:@"Open" filled:YES action:@selector(openTapped)];
     self.closeButton = [self buttonWithTitle:@"Close" filled:NO action:@selector(closeTapped)];
-    [self.closeButton setTitleColor:CNTextDim() forState:UIControlStateNormal];
+    [self.closeButton setTitleColor:CNDiscordMuted() forState:UIControlStateNormal];
 
     // "Accepted all this": a check box, and Open stays dim until it is ticked
     self.acceptButton = [self buttonWithTitle:@"  Accepted all this" filled:NO action:@selector(acceptTapped)];
-    [self.acceptButton setTitleColor:CNText() forState:UIControlStateNormal];
+    [self.acceptButton setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
     [self.acceptButton setImage:[UIImage systemImageNamed:@"square"] forState:UIControlStateNormal];
     [self.acceptButton setImage:[UIImage systemImageNamed:@"checkmark.square.fill"] forState:UIControlStateSelected];
-    self.acceptButton.tintColor = CNAccent();
-    self.acceptButton.backgroundColor = CNFill();
+    self.acceptButton.tintColor = CNDiscordBlurple();
+    self.acceptButton.backgroundColor = CNDiscordCard();
     self.acceptButton.layer.cornerRadius = 14;
     self.acceptButton.layer.cornerCurve = kCACornerCurveContinuous;
     self.acceptButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
     self.acceptButton.contentEdgeInsets = UIEdgeInsetsMake(0, 16, 0, 16);
     [self.acceptButton.heightAnchor constraintEqualToConstant:52].active = YES;
 
-    self.statusLabel = [self labelWithSize:14 weight:UIFontWeightRegular color:CNTextDim()];
+    self.statusLabel = [self labelWithSize:14 weight:UIFontWeightRegular color:CNDiscordBody()];
 
     self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
-    self.spinner.color = CNTextDim();
+    self.spinner.color = UIColor.whiteColor;
     self.spinner.hidesWhenStopped = YES;
 
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[
@@ -800,6 +872,26 @@ static UIImage *sparkImage(void)
     self.glowB.frame = CGRectMake(width - size * 0.65, height - size * 0.75, size, size);
 }
 
+- (void)viewDidAppear:(BOOL)animated
+{
+    [super viewDidAppear:animated];
+    if (UIAccessibilityIsReduceMotionEnabled() || !self.cardView) return;
+    self.cardView.alpha = 0;
+    self.cardView.transform = CGAffineTransformMakeTranslation(0, 18);
+    [UIView animateWithDuration:0.5 delay:0 usingSpringWithDamping:0.85 initialSpringVelocity:0.4
+                        options:UIViewAnimationOptionAllowUserInteraction
+                     animations:^{
+        self.cardView.alpha = 1;
+        self.cardView.transform = CGAffineTransformIdentity;
+    } completion:nil];
+    // First appearance (showKind ran in viewDidLoad with no kind change): stagger what is on screen
+    if (!self.aboutStack.hidden) {
+        [self animateEntranceForViews:self.aboutStack.arrangedSubviews];
+    } else if (!self.field.hidden) {
+        [self animateEntranceForViews:@[ self.iconHolder, self.titleLabel, self.subtitleLabel, self.field, self.activateButton ]];
+    }
+}
+
 - (void)dismissKeyboard
 {
     [self.view endEditing:YES];
@@ -807,6 +899,8 @@ static UIImage *sparkImage(void)
 
 - (void)dealloc
 {
+    [_blinkTimer invalidate];
+    [_reopenTimer invalidate];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
@@ -876,8 +970,115 @@ static UIImage *sparkImage(void)
     self.statusLabel.text = message;
     self.statusLabel.hidden = message.length == 0;
     self.statusLabel.textAlignment = welcome ? NSTextAlignmentLeft : NSTextAlignmentCenter;
-    self.statusLabel.textColor = isError ? CNError() : CNTextDim();
+    self.statusLabel.textColor = isError ? CNError() : CNDiscordBody();
+    // Eyes only on the key screens; any kind change resets them open and stops pending timers
+    if (before != kind) {
+        [self.reopenTimer invalidate];
+        self.reopenTimer = nil;
+        [self.blinkTimer invalidate];
+        self.blinkTimer = nil;
+        [self setEyesClosed:NO animated:NO];
+    }
+    self.eyeLeft.hidden = !keyMode;
+    self.eyeRight.hidden = !keyMode;
+    if (keyMode && !self.blinkTimer && !self.eyesClosed) [self scheduleBlink];
+    if (before != kind && (mustAccept || justReading)) {
+        [self animateEntranceForViews:self.aboutStack.arrangedSubviews];
+    } else if (before != kind && keyMode) {
+        [self animateEntranceForViews:@[ self.iconHolder, self.titleLabel, self.subtitleLabel, self.field, self.activateButton ]];
+    }
     if (welcome && before != GateWelcome) [self playWelcomeAnimation];
+}
+
+// Staggered fade/rise entrance; Reduce Motion = simply there
+- (void)animateEntranceForViews:(NSArray<UIView *> *)views
+{
+    if (UIAccessibilityIsReduceMotionEnabled()) {
+        for (UIView *view in views) { view.alpha = 1; view.transform = CGAffineTransformIdentity; }
+        return;
+    }
+    NSUInteger index = 0;
+    for (UIView *view in views) {
+        if (view.hidden) continue;
+        view.alpha = 0;
+        view.transform = CGAffineTransformMakeTranslation(0, 12);
+        NSTimeInterval delay = index * 0.07;
+        index++;
+        [UIView animateWithDuration:0.45 delay:delay options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction
+                         animations:^{
+            view.alpha = 1;
+            view.transform = CGAffineTransformIdentity;
+        } completion:nil];
+    }
+}
+
+#pragma mark - Logo eyes (close while typing the key)
+
+- (void)setEyesClosed:(BOOL)closed animated:(BOOL)animated
+{
+    self.eyesClosed = closed;
+    CGAffineTransform transform = closed ? CGAffineTransformMakeScale(1, 0.08) : CGAffineTransformIdentity;
+    if (!animated || UIAccessibilityIsReduceMotionEnabled()) {
+        self.eyeLeft.transform = transform;
+        self.eyeRight.transform = transform;
+        return;
+    }
+    [UIView animateWithDuration:closed ? 0.14 : 0.22 delay:0
+                        options:UIViewAnimationOptionCurveEaseInOut | UIViewAnimationOptionBeginFromCurrentState
+                     animations:^{
+        self.eyeLeft.transform = transform;
+        self.eyeRight.transform = transform;
+    } completion:nil];
+}
+
+// Typing (or tapping the key box): eyes shut at once, and look again ~1.2s after the last keystroke
+- (void)noteKeyTyping
+{
+    if (self.eyeLeft.hidden) return;
+    [self.blinkTimer invalidate];
+    self.blinkTimer = nil;
+    [self setEyesClosed:YES animated:YES];
+    [self.reopenTimer invalidate];
+    __weak CNGateViewController *weakSelf = self;
+    self.reopenTimer = [NSTimer scheduledTimerWithTimeInterval:1.2 repeats:NO block:^(NSTimer *timer) {
+        CNGateViewController *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        strongSelf.reopenTimer = nil;
+        [strongSelf setEyesClosed:NO animated:YES];
+        [strongSelf scheduleBlink];
+    }];
+}
+
+- (void)scheduleBlink
+{
+    [self.blinkTimer invalidate];
+    self.blinkTimer = nil;
+    if (self.eyeLeft.hidden || self.eyesClosed || UIAccessibilityIsReduceMotionEnabled()) return;
+    NSTimeInterval wait = 2.4 + (NSTimeInterval) arc4random_uniform(2100) / 1000.0; // 2.4-4.5s
+    __weak CNGateViewController *weakSelf = self;
+    self.blinkTimer = [NSTimer scheduledTimerWithTimeInterval:wait repeats:NO block:^(NSTimer *timer) {
+        CNGateViewController *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        strongSelf.blinkTimer = nil;
+        if (strongSelf.eyeLeft.hidden || strongSelf.eyesClosed) return;
+        [UIView animateWithDuration:0.07 delay:0 options:UIViewAnimationOptionCurveEaseIn animations:^{
+            strongSelf.eyeLeft.transform = CGAffineTransformMakeScale(1, 0.08);
+            strongSelf.eyeRight.transform = CGAffineTransformMakeScale(1, 0.08);
+        } completion:^(BOOL finished) {
+            if (strongSelf.eyesClosed) return; // typing took over mid-blink
+            [UIView animateWithDuration:0.12 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
+                strongSelf.eyeLeft.transform = CGAffineTransformIdentity;
+                strongSelf.eyeRight.transform = CGAffineTransformIdentity;
+            } completion:^(BOOL done) {
+                [strongSelf scheduleBlink];
+            }];
+        }];
+    }];
+}
+
+- (void)fieldEditingChanged
+{
+    [self noteKeyTyping];
 }
 
 // The ring draws itself, then the check mark, with a ripple and a burst of sparks, and the texts come in after it.
@@ -885,7 +1086,7 @@ static UIImage *sparkImage(void)
 - (void)playWelcomeAnimation
 {
     BOOL still = UIAccessibilityIsReduceMotionEnabled();
-    UIColor *accent = CNAccent();
+    UIColor *accent = CNDiscordBlurple();
     for (CALayer *layer in [self.badge.layer.sublayers copy]) [layer removeFromSuperlayer];
     CGPoint center = CGPointMake(50, 50);
     CFTimeInterval now = CACurrentMediaTime();
@@ -918,6 +1119,9 @@ static UIImage *sparkImage(void)
     });
     if (still) return;
 
+    self.badge.transform = CGAffineTransformMakeScale(0.8, 0.8);
+    [UIView animateWithDuration:0.7 delay:0.1 usingSpringWithDamping:0.5 initialSpringVelocity:0.8 options:0
+                     animations:^{ self.badge.transform = CGAffineTransformIdentity; } completion:nil];
     CAShapeLayer *ripple = [CAShapeLayer layer];
     ripple.frame = CGRectMake(0, 0, 100, 100);
     ripple.path = [UIBezierPath bezierPathWithArcCenter:center radius:44 startAngle:0 endAngle:M_PI * 2 clockwise:YES].CGPath;
@@ -1065,6 +1269,29 @@ static UIImage *sparkImage(void)
     runCheck();
 }
 
+- (void)textFieldDidBeginEditing:(UITextField *)textField
+{
+    textField.layer.borderColor = CNDiscordBlurple().CGColor;
+    textField.layer.borderWidth = 1.5;
+    [self noteKeyTyping]; // reacts instantly on tapping the key box
+}
+
+- (void)textFieldDidEndEditing:(UITextField *)textField
+{
+    textField.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.08].CGColor;
+    textField.layer.borderWidth = 1;
+    [self.reopenTimer invalidate];
+    self.reopenTimer = nil;
+    [self setEyesClosed:NO animated:YES];
+    [self scheduleBlink];
+}
+
+- (BOOL)textField:(UITextField *)textField shouldChangeCharactersInRange:(NSRange)range replacementString:(NSString *)string
+{
+    [self noteKeyTyping];
+    return YES;
+}
+
 - (BOOL)textFieldShouldReturn:(UITextField *)textField
 {
     [self activateTapped];
@@ -1098,6 +1325,8 @@ static void showGate(GateKind kind, NSString *message, BOOL isError)
         gGateController = [CNGateViewController new];
         gGateController.kind = kind;
         gGateWindow = scene ? [[UIWindow alloc] initWithWindowScene:scene] : [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+        gGateWindow.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+        gGateWindow.backgroundColor = UIColor.blackColor;
         gGateWindow.windowLevel = UIWindowLevelAlert + 1000;
         gGateWindow.rootViewController = gGateController;
         gGateWindow.hidden = NO;
@@ -1151,6 +1380,7 @@ static void runCheck(void)
 
 static void presentForState(void)
 {
+    if (CNPlainModeEnabled()) return; // /normal: plain Discord, nothing of Cncord visible (Utils.m)
     if (gKeepOpen) return;
     NSDictionary *claims = nil;
     NSString *message = nil;
@@ -1262,7 +1492,7 @@ __attribute__((constructor)) static void cncordLicenseInit(void)
                                                   usingBlock:^(NSNotification *note) {
         presentForState();
         NSDictionary *active = nil;
-        if (evaluate(&active, NULL) == GateOpen) scheduleReminders(active); // again on every launch: a pause may have moved the end
+        if (!CNPlainModeEnabled() && evaluate(&active, NULL) == GateOpen) scheduleReminders(active); // again on every launch: a pause may have moved the end
         if (!gTimer) {
             // While the app is open: the subscription may run out, or be ended, without the app being left
             gTimer = [NSTimer scheduledTimerWithTimeInterval:30 repeats:YES block:^(NSTimer *timer) {

@@ -416,6 +416,25 @@ static NSDictionary<NSString *, BridgeHandler> *bridgeHandlers(void)
                 CNLiquidGlassSet(args.count > 0 && [args[0] boolValue]);
                 return CNLiquidGlassState();
             },
+            // Cncord: plain Discord mode (/normal, /back cncord). Only the flag flips — no
+            // settings or data are touched — and a real change restarts so the next launch
+            // is plain (or Cncord again) from the first screen.
+            @"cncord.plain.get": ^id(NSArray *args) {
+                return @{ @"enabled": @(CNPlainModeEnabled()) };
+            },
+            @"cncord.plain.set": ^id(NSArray *args) {
+                BOOL plain = args.count > 0 && [args[0] boolValue];
+                BOOL changed = CNPlainModeEnabled() != plain;
+                CNPlainModeSet(plain);
+                if (changed) {
+                    // A beat for the command's own feedback to show before the app closes
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)),
+                                       dispatch_get_main_queue(), ^{ reloadApp(nil); });
+                    });
+                }
+                return @{ @"enabled": @(plain), @"restarting": @(changed) };
+            },
             @"endcord.smoothType.configure": ^id(NSArray *args) {
                 configureSmoothCaret(args);
                 return nil;
@@ -588,6 +607,14 @@ static void executePreloads(jsi::Runtime &runtime, NSURL *pyoncordDir)
 
 static void loadEndcord(jsi::Runtime &runtime)
 {
+    // Plain Discord (/normal): no bundle, no stored theme, no loader globals — Discord as
+    // itself, nothing of Cncord visible. The shake recovery menu and the native
+    // "/back cncord" watcher (Utils.m) still work, and every setting stays where it was.
+    if (CNPlainModeEnabled())
+    {
+        BunnyLog(@"Plain Discord mode: Cncord bundle not loaded");
+        return;
+    }
     [loaderConfig loadConfig];
     forwardConsoleIfAsked(runtime);
     injectPreBundle(runtime);
@@ -684,15 +711,24 @@ static void loadEndcord(jsi::Runtime &runtime)
     {
         if (isAppExtension()) return;
 
+        // Before anything that can bail out: in plain mode this watcher is the typed way
+        // back ("/back cncord" in the composer), and it only ever acts in plain mode.
+        CNPlainModeInstallBackWatcher();
+
         // Older Discord runs React Native with the bridge, which this tweak doesn't load into
         Class host = objc_getClass("RCTHost");
         if (!isRNNewArchEnabled() || !host || !class_getInstanceMethod(host, @selector(instance:didInitializeRuntime:)))
         {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                showErrorAlert(@"Discord is too old for Cncord",
-                              @"Cncord needs Discord 332 or newer.",
-                              nil);
-            });
+            // Plain mode shows nothing of Cncord, this alert included; the watcher above
+            // is still the way back even when the shake menu can't be installed.
+            if (!CNPlainModeEnabled())
+            {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    showErrorAlert(@"Discord is too old for Cncord",
+                                  @"Cncord needs Discord 332 or newer.",
+                                  nil);
+                });
+            }
             return;
         }
 

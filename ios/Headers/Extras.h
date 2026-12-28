@@ -14,7 +14,10 @@ typedef NS_ENUM(NSInteger, CNHapticKind) {
 extern "C" {
 #endif
 
-/** Liquid Glass: supported only when this iOS really has UIGlassEffect (iOS 26+). */
+/** Liquid Glass: supported only when this iOS really has UIGlassEffect (iOS 26+).
+ *  OFF by default until the user turns it on. Changing it persists the choice and restarts
+ *  the app so Cncord's own native cards (CNGlassEffect) all rebuild with the new effect;
+ *  Discord's React Native UI itself is not glassed. Unsupported iOS: Set is a no-op. */
 BOOL CNLiquidGlassSupported(void);
 NSDictionary *CNLiquidGlassState(void); // {supported, enabled, ios}
 void CNLiquidGlassSet(BOOL on);
