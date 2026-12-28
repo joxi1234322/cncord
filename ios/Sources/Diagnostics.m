@@ -231,12 +231,27 @@ static NSArray<NSArray<NSString *> *> *appGroupRows(NSString **footer)
                       @"and the extension's status below reaches this screen."
                     : @"Without a signed app group nothing is shared with the extension: screen sharing rides on the "
                       @"loopback link, and the extension's status cannot reach this screen.";
-    return @[
+    // CncGroup proof files, read from the shared container: loaded-ext.txt
+    // existing here proves the extension ran CncGroup and shares this group.
+    NSURL *sharedURL = group ? [[NSFileManager defaultManager]
+                                    containerURLForSecurityApplicationGroupIdentifier:group]
+                             : nil;
+    NSMutableArray<NSArray<NSString *> *> *rows = [NSMutableArray arrayWithArray:@[
         @[ @"Signed app group", orNone(group) ],
         @[ @"Shared container", container ],
         @[ @"Stand-in folder",
            [NSString stringWithFormat:@"%@%@", standIn.path, standInThere ? @"" : @" (not created yet)"] ],
-    ];
+    ]];
+    for (NSString *name in @[ @"loaded-app.txt", @"loaded-ext.txt", @"app.txt", @"ext.txt" ])
+    {
+        NSString *body = sharedURL ? [NSString stringWithContentsOfURL:[sharedURL URLByAppendingPathComponent:name]
+                                                               encoding:NSUTF8StringEncoding
+                                                                  error:nil]
+                                   : nil;
+        [rows addObject:@[ [NSString stringWithFormat:@"CncGroup %@", name],
+                           body.length ? body : @"missing" ]];
+    }
+    return rows;
 }
 
 /**

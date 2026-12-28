@@ -448,8 +448,11 @@ static void moveStandInAppGroup(NSFileManager *fileManager, NSURL *shared)
     }
 
     BunnyLog(@"Sideloading hooks installing in the %@", isAppExtension() ? @"extension" : @"app");
-    %init(AppGroup);
-    BunnyLog(@"App group hook installed");
+    // App-group remap lives in CncGroup.dylib (ios/CncGroup), loaded by load
+    // command in app + BroadcastUpload before main. The old AppGroup hook here
+    // is NOT initialised: two remaps would fight. CNSignedAppGroup() stays for
+    // Diagnostics/logging only.
+    BunnyLog(@"App group remap: CncGroup.dylib (old hook not installed)");
     (void)CNSignedAppGroup(); // logs the signed group (or why there is none) once, at load
     initBroadcastLink();
     if (isAppExtension()) return;
