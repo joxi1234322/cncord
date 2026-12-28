@@ -173,8 +173,9 @@ export default function PluginCard({ result, item: plugin }: CardWrapper<Unified
                         <TableSwitch
                             value={plugin.isEnabled()}
                             onValueChange={(v: boolean) => {
-                                // Turned on only once it's clear the account is at stake
-                                if (v && risk) turnOnAfterBanRisk(plugin.name, () => toggle(true));
+                                // Turned on only once it's clear what is at stake: the account, a fight with a
+                                // plugin already on, or a quarantine for breaking Discord
+                                if (v) turnOnAfterBanRisk(plugin.name, () => toggle(true), plugin.id, plugin.endcord);
                                 else toggle(v);
                             }}
                         />

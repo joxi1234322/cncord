@@ -237,7 +237,7 @@ const PluginCard = memo(function PluginCard({ plugin, installed, builtInOn, busy
             disabled={builtInOn}
             onPress={() => turnOnAfterBanRisk(name, () => void enablePlugin(id, true)
                 .then(() => showToast(t("{name} is on", { name }), findAssetId("CheckmarkLargeIcon")))
-                .catch(e => showToast(t("Couldn't turn on {name}: {error}", { name, error: errorText(e) }), findAssetId("CircleXIcon-primary"))))}
+                .catch(e => showToast(t("Couldn't turn on {name}: {error}", { name, error: errorText(e) }), findAssetId("CircleXIcon-primary"))), id)}
         />;
     } else {
         action = <Button size="sm" text={t("Install")} loading={busy} disabled={busy} onPress={() => confirmInstall(plugin, setBusy)} />;

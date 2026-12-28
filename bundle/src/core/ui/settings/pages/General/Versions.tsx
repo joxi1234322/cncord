@@ -1,20 +1,24 @@
 import { t, tx } from "@core/i18n";
-import { currentVersion, switchVersion, VERSIONS, VersionId, versionName, versionStorage } from "@core/versions";
+import {
+    currentVersion, isVersionBad, lastGoodVersion, revertToLastGoodVersion, switchVersion,
+    VERSIONS, VersionId, versionName, versionStorage,
+} from "@core/versions";
 import { BundleUpdaterManager } from "@lib/api/native/modules";
 import { useObservable } from "@lib/api/storage";
 import { openAlert } from "@lib/ui/alerts";
 import { logger } from "@lib/utils/logger";
-import { AlertActionButton, AlertActions, AlertModal, TableRowGroup, Text } from "@metro/common/components";
+import { AlertActionButton, AlertActions, AlertModal, TableRow, TableRowGroup, Text } from "@metro/common/components";
 import { useRef } from "react";
 import { Animated, Pressable, View } from "react-native";
 
+/** Each version's personality: the look and plugins it starts with, in one line */
 const CARDS: Record<VersionId, { color: string; about: string; }> = {
-    normal: { color: "#3d74e0", about: tx("Your own setup") },
-    v1: { color: "#7aa2ff", about: tx("Vencord style") },
-    v2: { color: "#4fc3f7", about: tx("Nightcord style") },
-    v3: { color: "#74d49a", about: tx("Equicord style") },
-    v4: { color: "#c4a7e7", about: tx("Soft look") },
-    v5: { color: "#f38ba8", about: tx("Rose look") },
+    normal: { color: "#3d74e0", about: tx("Your own setup, clean and stable") },
+    v1: { color: "#7aa2ff", about: tx("Vencord spirit: PC power tools, message logger, declutter") },
+    v2: { color: "#d8d8d8", about: tx("Nightcord spirit: dark Mono look, privacy, anti-delete") },
+    v3: { color: "#74d49a", about: tx("Equicord spirit: maximum customization and profile cosmetics") },
+    v4: { color: "#c4a7e7", about: tx("Unbound spirit: mobile quick navigation, pinned DMs") },
+    v5: { color: "#ff3d9a", about: tx("The lab: experiments and toys, expect rough edges") },
 };
 
 let switching = false;
@@ -31,13 +35,25 @@ async function apply(id: VersionId) {
     }
 }
 
+async function revert() {
+    if (switching) return;
+    switching = true;
+    try {
+        if (await revertToLastGoodVersion()) BundleUpdaterManager.reload();
+    } catch (e) {
+        logger.error("Couldn't go back to the last good version", e);
+    } finally {
+        switching = false;
+    }
+}
+
 function confirm(id: VersionId) {
     if (id === currentVersion()) return;
     openAlert(
         "cncord-switch-version",
         <AlertModal
             title={versionName(id)}
-            content={t("Cncord will restart to switch versions.")}
+            content={t("{about}\n\nEach version keeps its own plugins, plugin settings, theme and font. Cncord will restart to switch.", { about: t(CARDS[id].about) })}
             actions={
                 <AlertActions>
                     <AlertActionButton text={t("Switch")} variant="primary" onPress={() => apply(id)} />
@@ -48,10 +64,36 @@ function confirm(id: VersionId) {
     );
 }
 
-function VersionCard({ id, selected }: { id: VersionId; selected: boolean; }) {
+function confirmRevert(lastGood: VersionId) {
+    openAlert(
+        "cncord-revert-version",
+        <AlertModal
+            title={t("Go back to {version}?", { version: versionName(lastGood) })}
+            content={t("{version} opened properly last time. {current} keeps its setup, so you can fix it and try it again. Cncord will restart.", {
+                version: versionName(lastGood),
+                current: versionName(currentVersion()),
+            })}
+            actions={
+                <AlertActions>
+                    <AlertActionButton text={t("Go back and restart")} variant="primary" onPress={() => revert()} />
+                    <AlertActionButton text={t("Cancel")} variant="secondary" />
+                </AlertActions>
+            }
+        />,
+    );
+}
+
+function VersionCard({ id, selected, lastGood, bad }: { id: VersionId; selected: boolean; lastGood: boolean; bad: boolean; }) {
     const scale = useRef(new Animated.Value(1)).current;
     const spring = (toValue: number) => Animated.spring(scale, { toValue, useNativeDriver: true, speed: 30, bounciness: 8 }).start();
     const { color, about } = CARDS[id];
+    const state = selected
+        ? t("Active")
+        : bad
+            ? t("Crash-looped last time")
+            : lastGood
+                ? t("Last good version")
+                : t(about);
 
     return (
         <Animated.View style={{ width: "48%", transform: [{ scale }] }}>
@@ -65,7 +107,10 @@ function VersionCard({ id, selected }: { id: VersionId; selected: boolean; }) {
             >
                 <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: color, marginBottom: 10 }} />
                 <Text variant="text-md/bold">{versionName(id)}</Text>
-                <Text variant="text-xs/medium" color="text-muted">{selected ? t("Active") : t(about)}</Text>
+                <Text variant="text-xs/medium" color="text-muted">{state}</Text>
+                {!selected && (bad || lastGood) && (
+                    <Text variant="text-xs/medium" color="text-muted">{t(about)}</Text>
+                )}
             </Pressable>
         </Animated.View>
     );
@@ -74,12 +119,34 @@ function VersionCard({ id, selected }: { id: VersionId; selected: boolean; }) {
 export default function Versions() {
     useObservable([versionStorage]);
     const current = currentVersion();
+    const lastGood = lastGoodVersion();
 
     return (
         <TableRowGroup title={t("Version")}>
             <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 12, padding: 12 }}>
-                {VERSIONS.map(id => <VersionCard key={id} id={id} selected={id === current} />)}
+                {VERSIONS.map(id => (
+                    <VersionCard
+                        key={id}
+                        id={id}
+                        selected={id === current}
+                        lastGood={id === lastGood}
+                        bad={isVersionBad(id)}
+                    />
+                ))}
             </View>
+            {lastGood && (
+                <TableRow
+                    arrow
+                    label={t("Go back to {version}", { version: versionName(lastGood) })}
+                    subLabel={isVersionBad(current)
+                        ? t("{current} crash-looped; {version} opened properly last time", {
+                            current: versionName(current),
+                            version: versionName(lastGood),
+                        })
+                        : t("The last version that opened properly")}
+                    onPress={() => confirmRevert(lastGood)}
+                />
+            )}
         </TableRowGroup>
     );
 }

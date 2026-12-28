@@ -8,6 +8,7 @@
 #import <objc/runtime.h>
 
 #import "BroadcastLink.h"
+#import "Diagnostics.h"
 #import "Logger.h"
 #import "Utils.h"
 
@@ -78,7 +79,11 @@ static NSString *queryAccessGroupID(void)
     }
 
     if (status != errSecSuccess)
+    {
+        BunnyLog(@"Pasteboard access group: keychain answered %d; the pasteboard hook has no group to give",
+                 (int)status);
         return nil;
+    }
 
     NSString *accessGroup =
         [(__bridge NSDictionary *) result objectForKey:(__bridge NSString *) kSecAttrAccessGroup];
@@ -113,7 +118,7 @@ static BOOL isSelfCall(void *returnAddress)
 typedef struct __SecTask *SecTaskRef;
 
 /** The app group the app and its extensions were signed with: a signer names it after its own App ID, if it gives one */
-static NSString *signedAppGroup(void)
+NSString *CNSignedAppGroup(void)
 {
     static NSString *group;
     static dispatch_once_t onceToken;
@@ -122,12 +127,28 @@ static NSString *signedAppGroup(void)
         SecTaskRef (*create)(CFAllocatorRef) = (SecTaskRef(*)(CFAllocatorRef))dlsym(RTLD_DEFAULT, "SecTaskCreateFromSelf");
         CFTypeRef (*copyValue)(SecTaskRef, CFStringRef, CFErrorRef *) =
             (CFTypeRef(*)(SecTaskRef, CFStringRef, CFErrorRef *))dlsym(RTLD_DEFAULT, "SecTaskCopyValueForEntitlement");
-        if (!create || !copyValue) return;
+        if (!create || !copyValue)
+        {
+            BunnyLog(@"Signed with app group none: SecTaskCreateFromSelf/SecTaskCopyValueForEntitlement not found "
+                     @"(%s/%s), so the entitlements cannot be read",
+                     create ? "found" : "missing", copyValue ? "found" : "missing");
+            return;
+        }
         SecTaskRef task = create(kCFAllocatorDefault);
-        if (!task) return;
-        id groups = CFBridgingRelease(copyValue(task, CFSTR("com.apple.security.application-groups"), NULL));
+        if (!task)
+        {
+            BunnyLog(@"Signed with app group none: SecTaskCreateFromSelf gave no task");
+            return;
+        }
+        CFTypeRef raw = copyValue(task, CFSTR("com.apple.security.application-groups"), NULL);
+        id groups = raw ? CFBridgingRelease(raw) : nil;
         CFRelease(task);
-        if (![groups isKindOfClass:NSArray.class]) return;
+        if (![groups isKindOfClass:NSArray.class])
+        {
+            BunnyLog(@"Signed with app group none: no com.apple.security.application-groups entitlement (%@)",
+                     groups ? NSStringFromClass(object_getClass(groups)) : @"absent");
+            return;
+        }
         for (id name in groups)
         {
             if ([name isKindOfClass:NSString.class] && [name length])
@@ -136,7 +157,11 @@ static NSString *signedAppGroup(void)
                 break;
             }
         }
-        BunnyLog(@"Signed with app group %@", group ?: @"none");
+        if (group)
+            BunnyLog(@"Signed with app group %@ (%lu entitled)", group, (unsigned long)[groups count]);
+        else
+            BunnyLog(@"Signed with app group none: the entitlement lists no usable group (%lu entries)",
+                     (unsigned long)[groups count]);
     });
     return group;
 }
@@ -151,11 +176,23 @@ static void moveStandInAppGroup(NSFileManager *fileManager, NSURL *shared)
                                              includingPropertiesForKeys:nil
                                                                 options:0
                                                                   error:nil];
+        NSUInteger moved = 0, failed = 0;
         for (NSURL *item in items)
         {
             NSURL *target = [shared URLByAppendingPathComponent:item.lastPathComponent];
-            if (![fileManager fileExistsAtPath:target.path]) [fileManager moveItemAtURL:item toURL:target error:nil];
+            if ([fileManager fileExistsAtPath:target.path]) continue;
+            NSError *error = nil;
+            if ([fileManager moveItemAtURL:item toURL:target error:&error]) moved++;
+            else
+            {
+                failed++;
+                BunnyLog(@"App group: could not move %@ from the stand-in folder: %@", item.lastPathComponent,
+                         error.localizedDescription);
+            }
         }
+        if (moved || failed)
+            BunnyLog(@"App group: moved %lu stand-in item(s) into the signed group, %lu failed",
+                     (unsigned long)moved, (unsigned long)failed);
     });
 }
 
@@ -167,17 +204,37 @@ static void moveStandInAppGroup(NSFileManager *fileManager, NSURL *shared)
 {
     // A sideloaded Discord isn't in Discord's app group. The group it was signed with stands in for it, which its
     // extensions share too: the screen share extension sends the screen to the app through it.
-    NSString *signedGroup = signedAppGroup();
+    NSString *signedGroup = CNSignedAppGroup();
     NSURL *shared = signedGroup ? %orig(signedGroup) : nil;
     if (shared)
     {
+        static dispatch_once_t loggedShared;
+        dispatch_once(&loggedShared, ^{
+            BunnyLog(@"App group: using the signed group container %@", shared.path);
+        });
         moveStandInAppGroup(self, shared);
         return shared;
     }
 
-    // Without one, a folder of the app's own, which has to exist to be written to
+    // Without one, a folder of the app's own, which has to exist to be written to. It is not shared with the
+    // extension (each process has its own), which is why the loopback link exists.
     NSURL *appGroup = [getDocumentsDirectory() URLByAppendingPathComponent:@"AppGroup"];
-    [self createDirectoryAtURL:appGroup withIntermediateDirectories:YES attributes:nil error:nil];
+    NSError *error = nil;
+    if (![self createDirectoryAtURL:appGroup withIntermediateDirectories:YES attributes:nil error:&error]
+        && ![self fileExistsAtPath:appGroup.path])
+    {
+        static dispatch_once_t loggedCreateFailure;
+        dispatch_once(&loggedCreateFailure, ^{
+            BunnyLog(@"App group: the stand-in folder %@ could not be created: %@", appGroup.path,
+                     error.localizedDescription);
+        });
+    }
+    static dispatch_once_t loggedStandIn;
+    dispatch_once(&loggedStandIn, ^{
+        BunnyLog(@"App group: %@; using the stand-in folder %@ (not shared with the extension)",
+                 signedGroup ? @"the system gave no container for the signed group" : @"no signed group",
+                 appGroup.path);
+    });
     return appGroup;
 }
 %end
@@ -197,9 +254,24 @@ static void moveStandInAppGroup(NSFileManager *fileManager, NSURL *shared)
         // The signer's ID for it is in its Info.plist; NSBundle would tell this code Discord's
         NSString *plist = [NSBundle.mainBundle.builtInPlugInsPath
             stringByAppendingPathComponent:@"BroadcastUpload.appex/Info.plist"];
-        NSString *signedID = [NSDictionary dictionaryWithContentsOfFile:plist][@"CFBundleIdentifier"];
-        preferredExtension = signedID
+        NSDictionary *info = plist.length ? [NSDictionary dictionaryWithContentsOfFile:plist] : nil;
+        NSString *signedID = [info[@"CFBundleIdentifier"] isKindOfClass:NSString.class]
+            ? info[@"CFBundleIdentifier"]
+            : nil;
+        NSString *rewritten = signedID
             ?: [real stringByAppendingString:[preferredExtension substringFromIndex:DISCORD_BUNDLE_ID.length]];
+        static NSString *lastRewrite;
+        NSString *rewrite = [NSString stringWithFormat:@"%@ -> %@", preferredExtension, rewritten];
+        if (![rewrite isEqualToString:lastRewrite])
+        {
+            lastRewrite = rewrite;
+            BunnyLog(@"Broadcast picker: %@ (%@)", rewrite,
+                     signedID ? @"the extension's signed ID from its Info.plist"
+                              : (info ? @"no CFBundleIdentifier in the extension's Info.plist; built from the app ID"
+                                      : @"the extension's Info.plist could not be read; built from the app ID"));
+            CNRecordBroadcastStatus(@"picker pointed at this install's extension", rewrite);
+        }
+        preferredExtension = rewritten;
     }
     %orig(preferredExtension);
 }
@@ -353,11 +425,28 @@ static void moveStandInAppGroup(NSFileManager *fileManager, NSURL *shared)
 {
     BOOL isAppStoreApp = [[NSFileManager defaultManager]
         fileExistsAtPath:[[NSBundle mainBundle] appStoreReceiptURL].path];
-    if (isAppStoreApp) return;
+    if (isAppStoreApp)
+    {
+        BunnyLog(@"Sideloading hooks not installed: this is an App Store install");
+        return;
+    }
 
+    BunnyLog(@"Sideloading hooks installing in the %@", isAppExtension() ? @"extension" : @"app");
     %init(AppGroup);
+    BunnyLog(@"App group hook installed");
+    (void)CNSignedAppGroup(); // logs the signed group (or why there is none) once, at load
     initBroadcastLink();
     if (isAppExtension()) return;
     %init(Sideloading);
-    if (objc_getClass("RPSystemBroadcastPickerView")) %init(Broadcast);
+    BunnyLog(@"Sideloading hooks installed (bundle ID, pasteboard, icons, document picker, passkeys)");
+    if (objc_getClass("RPSystemBroadcastPickerView"))
+    {
+        %init(Broadcast);
+        BunnyLog(@"Broadcast picker hook installed");
+    }
+    else
+    {
+        BunnyLog(@"Broadcast picker hook NOT installed: RPSystemBroadcastPickerView MISSING in this Discord; "
+                 @"the picker may choose another install's extension");
+    }
 }

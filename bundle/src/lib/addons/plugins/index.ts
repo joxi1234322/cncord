@@ -1,11 +1,14 @@
 import { stagePluginUpdate } from "@core/addonUpdates";
 import { t as translate, tx } from "@core/i18n";
+import { bisectPlan, checkEnable, ensurePluginMetaLoaded, recordPluginEnabled, recordPluginStartFailure, recordPluginStartSuccess } from "@core/pluginMeta";
 import { getCorePlugins } from "@core/plugins";
 import { confirmRisks, describeRisk, newRisks, scanPluginCode } from "@core/pluginScan";
 import { awaitStorage as awaitSettings } from "@core/vendetta/storage";
+import { findAssetId } from "@lib/api/assets";
 import { fileExists, readFile, removeFile, writeFile } from "@lib/api/native/fs";
 import { settings } from "@lib/api/settings";
 import { awaitStorage, createStorage, getPreloadedStorage, preloadStorageIfExists, purgeStorage, updateStorage } from "@lib/api/storage";
+import { showToast } from "@lib/ui/toasts";
 import { safeFetch } from "@lib/utils";
 import { isAddonUrl, requireAddonResponse, requireAddonUrl } from "@lib/utils/addonUrl";
 import { OFFICIAL_PLUGINS_REPO_URL } from "@lib/utils/constants";
@@ -313,12 +316,37 @@ export async function deleteRepository(repoUrl: string) {
  * Enablea a plugin. The plugin must have been declared as installed.
  * @param id The installed plugin ID
  * @param start Whether to start the plugin
+ * @param force Turn it on even when its metadata says it cannot be on with the plugins already on, or it is
+ * quarantined for breaking Discord (core/pluginMeta.ts). Warnings (a conflict that only fights, a missing
+ * dependency, its permissions) are the turn-on UI's to show and are not enforced here; blockers are, so no caller
+ * can put two plugins that cannot coexist on together, or quietly retry a quarantined one. Plugins already on at
+ * Discord's start never pass through here, so nothing that was on is turned off by a check added later.
  */
-export async function enablePlugin(id: string, start: boolean) {
+export async function enablePlugin(id: string, start: boolean, { force = false }: { force?: boolean; } = {}) {
     assert(isPluginInstalled(id), id, "enable a non-installed plugin");
+
+    if (!force) {
+        // The quarantine record has to be read before it can be checked; it fails open, so this never blocks for long
+        await ensurePluginMetaLoaded();
+        const enabledIds = Object.keys(pluginSettings).filter(other => other !== id && isPluginEnabled(other));
+        const { blockers } = checkEnable(id, enabledIds);
+        if (blockers.length) {
+            const name = registeredPlugins.get(id)?.display?.name ?? id;
+            const other = blockers[0].otherId;
+            throw new Error(blockers[0].kind === "quarantined"
+                ? translate(tx("{name} kept breaking Discord, so it stays off. Turn it on from the plugin list to retry it."), { name })
+                : other
+                    ? translate(tx("{name} can't be turned on while {other} is on"), {
+                        name,
+                        other: registeredPlugins.get(other)?.display?.name ?? other,
+                    })
+                    : translate(tx("{name} can't be turned on"), { name }));
+        }
+    }
 
     if (start) await startPlugin(id);
     pluginSettings[id]!.enabled = true;
+    recordPluginEnabled(id);
 }
 
 /**
@@ -330,6 +358,36 @@ export function disablePlugin(id: string) {
 
     pluginInstances.has(id) && stopPlugin(id);
     pluginSettings[id]!.enabled = false;
+}
+
+/**
+ * "Find a problem plugin": turns off the likeliest half of the plugins that are on (the boot guard's suspects
+ * first, then the most recently turned on; core/pluginMeta.ts), so Discord can be tried again and whichever half
+ * the crash follows is split next. Safe mode's own plugin is never part of it. Returns what was turned off, for
+ * restoreBisected, and what was left on. Nothing is uninstalled and no settings are touched.
+ */
+export async function disableHalfForBisect(suspects: Iterable<string> = []): Promise<{ disabled: string[]; keptOn: string[]; }> {
+    await ensurePluginMetaLoaded();
+    const enabledIds = Object.keys(pluginSettings).filter(id => isPluginEnabled(id) && !SAFE_MODE_PLUGINS.has(id));
+    const plan = bisectPlan(enabledIds, suspects);
+    const disabled: string[] = [];
+    for (const id of plan.disableFirst) {
+        try {
+            disablePlugin(id);
+            disabled.push(id);
+        } catch (e) {
+            console.error(`[Endcord] ${id} couldn't be turned off for the bisect`, e);
+        }
+    }
+    return { disabled, keptOn: plan.keepOn };
+}
+
+/** Puts back the plugins a bisect turned off. Forced: the point is to find which of them breaks Discord */
+export async function restoreBisected(ids: Iterable<string>): Promise<void> {
+    for (const id of ids) {
+        if (!isPluginInstalled(id) || isPluginEnabled(id)) continue;
+        await enablePlugin(id, true, { force: true }).catch(e => console.error(`[Endcord] ${id} couldn't be turned back on`, e));
+    }
 }
 
 /**
@@ -348,6 +406,7 @@ export async function installPlugin(id: string, start: boolean) {
     await updateAndWritePlugin(manifest.parentRepository, id, true, { install: true });
 
     pluginSettings[id] = { enabled: true };
+    recordPluginEnabled(id);
     if (start) startPlugin(id);
 }
 
@@ -367,6 +426,17 @@ export async function uninstallPlugin(id: string) {
 
     await purgeStorage(`plugins/storage/${id}.json`);
     await removeFile(`plugins/scripts/${id}.js`);
+}
+
+/**
+ * A repository plugin's start failed, at any stage: kept count of, so one that fails every start is quarantined
+ * and stays off (core/pluginMeta.ts). Built-in plugins are counted where they actually start, in plugins/api.ts:
+ * their start here only schedules the real one, so counting it here would clear the record before it can fail.
+ */
+async function noteExternalStartFailure(id: string, name: string) {
+    if (await recordPluginStartFailure(id)) {
+        showToast(translate(tx("{name} kept failing to start, so it stays off. Turn it on again in the plugin list if you want to retry it."), { name }), findAssetId("WarningIcon"));
+    }
 }
 
 /**
@@ -395,6 +465,7 @@ export async function startPlugin(id: string, { throwIfDisabled = false, disable
                 `bunny-plugin/${id}-${manifest.version}`
             ) as PluginInstantiator;
         } catch (error) {
+            await noteExternalStartFailure(id, manifest.display?.name ?? id);
             throw new Error("An error occured while parsing plugin's code, possibly a syntax error?", { cause: error });
         }
 
@@ -412,6 +483,7 @@ export async function startPlugin(id: string, { throwIfDisabled = false, disable
             apiObjects.set(id, api);
             pluginInstances.set(id, pluginInstance);
         } catch (error) {
+            await noteExternalStartFailure(id, manifest.display?.name ?? id);
             throw new Error("An error occured while instantiating plugin's code", { cause: error });
         }
     } else {
@@ -424,8 +496,10 @@ export async function startPlugin(id: string, { throwIfDisabled = false, disable
     try {
         pluginInstance.start?.();
         pluginSettings[id]!.enabled = true;
+        if (isExternalPlugin(manifest)) recordPluginStartSuccess(id);
     } catch (error) {
         disableWhenThrown && disablePlugin(id);
+        if (isExternalPlugin(manifest)) await noteExternalStartFailure(id, manifest.display?.name ?? id);
         throw new Error("An error occured while starting the plugin", { cause: error });
     }
 }

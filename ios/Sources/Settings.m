@@ -1,4 +1,5 @@
 #import "Settings.h"
+#import "Diagnostics.h"
 #import "DeviceModels.h"
 #import "Logger.h"
 #import "Utils.h"
@@ -38,7 +39,7 @@
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return 9;
+    return 10;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView
@@ -60,11 +61,13 @@
         @{@"title" : @"Delete All Plugins", @"icon" : @"trash", @"destructive" : @YES},
         @{@"title" : @"Delete All Themes", @"icon" : @"trash", @"destructive" : @YES},
         @{@"title" : @"Delete All Mod Data", @"icon" : @"trash.fill", @"destructive" : @YES},
-        @{@"title" : @"Open App Folder", @"icon" : @"folder", @"destructive" : @NO}, @{
+        @{@"title" : @"Open App Folder", @"icon" : @"folder", @"destructive" : @NO},
+        @{
             @"title" : @"Open GitHub Issue",
             @"icon" : @"exclamationmark.bubble",
             @"destructive" : @NO
-        }
+        },
+        @{@"title" : @"Diagnostics", @"icon" : @"stethoscope", @"destructive" : @NO}
     ];
 
     NSDictionary *option = options[indexPath.row];
@@ -81,6 +84,8 @@
     if (indexPath.row == 0) {
         cell.textLabel.text = isSafeModeEnabled() ? @"Disable Safe Mode" : @"Enable Safe Mode";
     }
+    cell.accessoryType =
+        indexPath.row == 9 ? UITableViewCellAccessoryDisclosureIndicator : UITableViewCellAccessoryNone;
 
     return cell;
 }
@@ -126,10 +131,13 @@
         case 8:
             [self openGitHub];
             break;
+        case 9:
+            [self openDiagnostics];
+            break;
         }
     };
 
-    if (indexPath.row != 2 && indexPath.row != 7 && indexPath.row != 8) {
+    if (indexPath.row != 2 && indexPath.row != 7 && indexPath.row != 8 && indexPath.row != 9) {
         NSString *actionText;
         switch (indexPath.row) {
         case 1:
@@ -169,6 +177,17 @@
         [self presentViewController:alert animated:YES completion:nil];
     } else {
         performAction();
+    }
+}
+
+- (void)openDiagnostics {
+    UIViewController *diagnostics = CNDiagnosticsViewController();
+    if (self.navigationController) {
+        [self.navigationController pushViewController:diagnostics animated:YES];
+    } else {
+        UINavigationController *navController =
+            [[UINavigationController alloc] initWithRootViewController:diagnostics];
+        [self presentViewController:navController animated:YES completion:nil];
     }
 }
 

@@ -6,6 +6,7 @@
 
 import { pluginStoreName } from "@core/versionStores";
 import { t, tx } from "@core/i18n";
+import { type PluginMeta, recordPluginStartFailure, recordPluginStartSuccess } from "@core/pluginMeta";
 import { recordPluginStart } from "@core/timings";
 import { awaitStorage, createMMKVBackend, createStorage, wrapSync } from "@core/vendetta/storage";
 import { findAssetId } from "@lib/api/assets";
@@ -67,6 +68,12 @@ export interface EndcordPluginDefinition<S extends SettingsSchema = SettingsSche
     tags?: PluginTag[];
     /** On until the user turns it off, also for those who had Endcord before the plugin was added */
     enabledByDefault?: boolean;
+    /**
+     * What it can do to the account, what it needs and what it fights with (core/pluginMeta.ts), shown before it is
+     * turned on. Optional: the registry there already covers the built-in plugins that act on the account, and a
+     * field declared here wins over the registry's. It is disclosure, not a sandbox: plugin code runs as Discord's.
+     */
+    meta?: PluginMeta;
     settings?: S;
     start(ctx: PluginContext<S>): void | Promise<void>;
     stop?(ctx: PluginContext<S>): void;
@@ -209,6 +216,7 @@ export async function startEndcordPlugin(plugin: EndcordPlugin) {
         await plugin.start(ctx);
         if (stopped()) return;
         recordPluginStart(plugin.id, Date.now() - started);
+        recordPluginStartSuccess(plugin.id);
         plugin.error = undefined;
     } catch (e) {
         console.error(`[Endcord] ${plugin.name} failed to start`, e);
@@ -216,11 +224,16 @@ export async function startEndcordPlugin(plugin: EndcordPlugin) {
         if (stopped()) return;
         plugin.error = e;
         runCleanups(plugin.id);
+        // Kept count of, so a plugin that fails every start is quarantined and stays off (core/pluginMeta.ts)
+        const quarantined = await recordPluginStartFailure(plugin.id);
         // The reason, so whoever sees it can tell us what failed
         const reason = String((e as Error)?.message ?? e).split("\n")[0].slice(0, 120);
         showToast(reason
             ? t("{name} couldn't start and was turned off: {reason}", { name: plugin.name, reason })
             : t("{name} couldn't start and was turned off", { name: plugin.name }), findAssetId("CircleXIcon-primary"));
+        if (quarantined) {
+            showToast(t("{name} kept failing to start, so it stays off. Turn it on again in the plugin list if you want to retry it.", { name: plugin.name }), findAssetId("WarningIcon"));
+        }
         throw e;
     }
 }

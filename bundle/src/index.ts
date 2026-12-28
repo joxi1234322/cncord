@@ -1,5 +1,5 @@
 import { awaitStorage as awaitStorageProxy } from "@lib/api/storage";
-import { currentVersion, versionStorage } from "@core/versions";
+import { currentVersion, markCurrentVersionGood, reconcilePendingSwitch, versionStorage } from "@core/versions";
 import { setStoreVersion } from "@core/versionStores";
 import { startBootGuard, watchForStableStart } from "@core/debug/bootGuard";
 import { enabledPluginIds, enterSafeModeAfterCrashes, showCrashSafeModeNotice } from "@core/debug/crashSafeMode";
@@ -37,6 +37,9 @@ export default async () => {
     await awaitStorage(settings);
     normalizeSafeModeSetting();
     await awaitStorageProxy(versionStorage);
+    // A switch the app was killed in the middle of is finished or undone here, before any plugin
+    // reads its settings: which version's files those are depends on the answer
+    await reconcilePendingSwitch();
     setStoreVersion(currentVersion());
     const boot = await startBootGuard(isSafeMode);
     if (boot.safeModeFromCrashes) await enterSafeModeAfterCrashes().catch(e => logger.error("Couldn't turn safe mode on", e));
@@ -85,8 +88,12 @@ export default async () => {
 
     // The start counts as one that came up once Discord stays up; with the plugins on then, outside safe mode
     watchForStableStart(() => isSafeMode() ? null : enabledPluginIds(), () => {
-        // Settings that came up fine are the ones worth going back to
-        if (!isSafeMode()) takeDailySnapshot().catch(e => logger.error("Couldn't keep today's copy of the settings", e));
+        // Settings that came up fine are the ones worth going back to, and so is the version they
+        // came up in: a version that crash-loops later is reverted to this one
+        if (!isSafeMode()) {
+            markCurrentVersionGood();
+            takeDailySnapshot().catch(e => logger.error("Couldn't keep today's copy of the settings", e));
+        }
     });
     // After Discord has drawn its first screen, where an alert can show
     if (boot.safeModeFromCrashes) setTimeout(() => {
