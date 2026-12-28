@@ -1,3 +1,6 @@
+import { awaitStorage as awaitStorageProxy } from "@lib/api/storage";
+import { currentVersion, versionStorage } from "@core/versions";
+import { setStoreVersion } from "@core/versionStores";
 import { startBootGuard, watchForStableStart } from "@core/debug/bootGuard";
 import { enabledPluginIds, enterSafeModeAfterCrashes, showCrashSafeModeNotice } from "@core/debug/crashSafeMode";
 import patchErrorBoundary from "@core/debug/patches/patchErrorBoundary";
@@ -33,6 +36,8 @@ export default async () => {
     // Counted before any plugin or theme runs: three starts in a row that don't come up mean safe mode
     await awaitStorage(settings);
     normalizeSafeModeSetting();
+    await awaitStorageProxy(versionStorage);
+    setStoreVersion(currentVersion());
     const boot = await startBootGuard(isSafeMode);
     if (boot.safeModeFromCrashes) await enterSafeModeAfterCrashes().catch(e => logger.error("Couldn't turn safe mode on", e));
 

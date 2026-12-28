@@ -8,6 +8,7 @@ import FaceIdLock from "@core/ui/settings/pages/General/FaceIdLock";
 import Subscribers from "@core/ui/settings/pages/General/Subscribers";
 import Subscription from "@core/ui/settings/pages/General/Subscription";
 import Updates from "@core/ui/settings/pages/General/Updates";
+import Versions from "@core/ui/settings/pages/General/Versions";
 import { useProxy } from "@core/vendetta/storage";
 import { findAssetId } from "@lib/api/assets";
 import { getDebugInfo } from "@lib/api/debug";
@@ -58,6 +59,7 @@ export default function General() {
                     />
                 </TableRowGroup>
                 <Subscription />
+                <Versions />
                 <Subscribers />
                 <FaceIdLock />
                 <Updates />

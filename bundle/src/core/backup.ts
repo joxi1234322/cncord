@@ -12,6 +12,7 @@
  */
 
 import { LANGUAGES, t } from "@core/i18n";
+import { pluginStoreName } from "@core/versionStores";
 import { filePathFixer } from "@core/vendetta/storage";
 import { fonts, installFont, selectFont } from "@lib/addons/fonts";
 import { corePluginInstances, pluginSettings } from "@lib/addons/plugins";
@@ -139,7 +140,7 @@ export async function createBackup({ withData = true }: { withData?: boolean; } 
 
     const pluginStores: Record<string, JsonObject> = {};
     await Promise.all(manifest.filter(p => p.hasSettings).map(async p => {
-        const store = await readStore(`ENDCORD_PLUGIN_${p.id}`);
+        const store = await readStore(pluginStoreName(p.id));
         const shared = store && withoutPrivate(p.id, store);
         if (shared && Object.keys(shared).length) pluginStores[p.id] = shared;
     }));
@@ -238,7 +239,7 @@ export async function restoreBackup(backup: Backup): Promise<number> {
 
     await Promise.all([
         ...Object.entries(backup.pluginSettings).map(async ([id, store]) => {
-            const name = `ENDCORD_PLUGIN_${id}`;
+            const name = pluginStoreName(id);
             await writeStore(name, { ...store, ...onlyPrivate(id, await readStore(name)) });
         }),
         ...Object.entries(backup.data).map(([name, store]) =>

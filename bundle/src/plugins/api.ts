@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+import { pluginStoreName } from "@core/versionStores";
 import { t, tx } from "@core/i18n";
 import { recordPluginStart } from "@core/timings";
 import { awaitStorage, createMMKVBackend, createStorage, wrapSync } from "@core/vendetta/storage";
@@ -85,7 +86,7 @@ export function definePlugin<S extends SettingsSchema>(def: EndcordPluginDefinit
     // Opened the first time something reads it, so the settings of plugins that are off aren't loaded at startup
     Object.defineProperty(def, "store", {
         enumerable: true,
-        get: () => store ??= wrapSync(createStorage<SettingsValues<S>>(createMMKVBackend(`ENDCORD_PLUGIN_${def.id}`, defaults))),
+        get: () => store ??= wrapSync(createStorage<SettingsValues<S>>(createMMKVBackend(pluginStoreName(def.id), defaults))),
     });
     return def as EndcordPlugin<S>;
 }
