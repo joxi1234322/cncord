@@ -420,7 +420,7 @@ static void addConnection(DCDBroadcastSocketServer *server, int fd)
                  connections ? NSStringFromClass(object_getClass(connections)) : @"nil");
     }
     id<DCDBroadcastSocketServerDelegate> delegate = server.delegate;
-    if ([delegate respondsToSelector:@selector(broadcastSocketServer:newConnection:)])
+    if ([(id)delegate respondsToSelector:@selector(broadcastSocketServer:newConnection:)])
     {
         [delegate broadcastSocketServer:server newConnection:connection];
         BunnyLog(@"Screen share link: extension connected and handed to Discord");
