@@ -781,8 +781,8 @@ static UIWindow *gOnboardingWindow;
     }
     [self.stack addArrangedSubview:makeLabel(@"Welcome to Cncord", 30, UIFontWeightBold, CNText())];
     [self.stack addArrangedSubview:makeLabel(
-        @"Discord, rebuilt your way: versions, plugins, themes and privacy controls on top of the app you "
-        (@"already know.\n\nThis setup takes a minute. Every choice saves as you tap it, Skip keeps the "
+        (@"Discord, rebuilt your way: versions, plugins, themes and privacy controls on top of the app you "
+        @"already know.\n\nThis setup takes a minute. Every choice saves as you tap it, Skip keeps the "
         @"sensible defaults, and you can run it again any time from the recovery menu (shake the phone)."),
         15, UIFontWeightRegular, CNTextDim())];
     [self addNote:@"bolt.fill"
@@ -982,7 +982,7 @@ static UIWindow *gOnboardingWindow;
     [sizes addTarget:self action:@selector(fontSizeChanged:) forControlEvents:UIControlEventValueChanged];
     [self.stack addArrangedSubview:sizes];
     // A live sample at roughly the picked size
-    CGFloat sampleSize = @[ @13, @15, @17, @20 ][(NSUInteger)sizes.selectedSegmentIndex].floatValue;
+    CGFloat sampleSize = [(@[ @13, @15, @17, @20 ][(NSUInteger)sizes.selectedSegmentIndex]) floatValue];
     [self.stack addArrangedSubview:makeLabel(@"The quick brown fox jumps over the lazy dog.",
                                              sampleSize, UIFontWeightRegular, CNTextDim())];
 }
